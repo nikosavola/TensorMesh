@@ -733,6 +733,18 @@ of them fails the call falls back transparently to the vmap path:
    ``asm(func=alt_form)`` always goes through the vmap path so that you
    can swap integrands without recompiling.
 
+There is a fourth condition, checked at call time rather than up front:
+**the form must actually be compatible with the fast path's contract.**
+On the first call for each argument signature TensorMesh runs the vmap
+path as well and compares the two results (``compile(validate=True)``,
+the default). If the form cannot broadcast, or broadcasts but computes
+something different, the fast path is switched off for that assembler
+with a ``UserWarning`` and the vmap result is returned — so a form
+written to the documented scalar contract is never silently wrong, and
+never surfaces a raw shape error from inside your own ``forward``. The
+check costs one extra vmap assembly per signature; pass
+``validate=False`` to skip it once you have verified parity.
+
 .. note::
 
    The fast path replaces vmap with explicit broadcast operations, which
@@ -742,10 +754,16 @@ of them fails the call falls back transparently to the vmap path:
    scalars. Closed-form forms that compose those tensors via element-wise
    ops (``return v``, ``return gradv @ vec``) work as-is; forms that
    index or reshape per-quadrature inputs may need a few broadcast
-   tweaks, or are simpler to leave on the default vmap path. The fast
-   path also does not auto-supply ``x``; if you need coordinates,
-   pass them in under a custom name (``point_data={"xy": mesh.points}``
-   then ``forward(self, xy, v)``).
+   tweaks, or are simpler to leave on the default vmap path.
+
+   In particular, mixing a ``point_data`` field with ``v`` needs an
+   explicit axis: ``f`` arrives as ``[n_element, n_quadrature]`` and
+   ``v`` as ``[n_quadrature, n_basis]``, so the scalar-contract form
+   ``return f * v`` does not broadcast — write ``return f[..., None] * v``
+   for the fast path, or leave it on the vmap path (the validation
+   described above will tell you which situation you are in).
+
+   ``x`` *is* supplied on the fast path, like any other nodal field.
 
 
 Writing your own assembler

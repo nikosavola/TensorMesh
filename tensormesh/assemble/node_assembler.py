@@ -1,6 +1,7 @@
 from abc import abstractmethod
 import inspect
 import math
+import warnings
 from typing import Dict, Optional, Callable, Literal
 
 import torch
@@ -11,6 +12,14 @@ from ..element import Transformation, element_type2dimension
 from ..nn import BufferDict
 from ..mesh import Mesh
 from ..vmap import vmap
+
+
+class _FastPathUnsupported(RuntimeError):
+    """The ``compile()`` fast path cannot serve this call; use vmap instead.
+
+    Raised inside the compiled closure and caught in ``__call__``, which warns
+    and falls back. Not part of the public API.
+    """
 
 
 class InputBroadcast:
@@ -133,6 +142,10 @@ class NodeAssembler(nn.Module):
         self._compile: bool = False
         self._compile_options: Dict = {}
         self._compiled_call_fn: Optional[Callable] = None
+        # Set once a form turns out to be incompatible with the fast path, so
+        # the failed attempt is not repeated on every subsequent call.
+        self._fast_path_disabled: bool = False
+        self._compile_validate: bool = True
 
         self.__post_init__(*args, **kwargs)
         
@@ -170,19 +183,46 @@ class NodeAssembler(nn.Module):
             raise Exception(f"the dtype {dtype} is not supported")
         return self
     
+    def _disable_fast_path(self, reason: str):
+        """Turn the fast path off for this assembler and say why, once."""
+        self._fast_path_disabled = True
+        self._compiled_call_fn = None
+        warnings.warn(
+            f"{reason}; falling back to the vmap path for this assembler. See the "
+            f"'Speeding up NodeAssembler with compile' section of the docs for the "
+            f"stricter contract the fast path imposes.",
+            UserWarning, stacklevel=3,
+        )
+
+    def _call_via_vmap(self, points, point_data, scalar_data, batch_size):
+        """Run this call through the vmap path, whatever the compile state is."""
+        was_disabled = self._fast_path_disabled
+        self._fast_path_disabled = True
+        try:
+            return self(points, None, point_data, scalar_data, batch_size)
+        finally:
+            self._fast_path_disabled = was_disabled
+
     def _build_compiled_call(self, 
                              point_data_keys: list,
                              scalar_data_keys: list,
                              element_type: str) -> Callable:
         """Build a compiled function for the entire call path.
-        
+
         This function directly uses broadcast operations instead of vmap,
         which is more efficient when compiled with torch.compile.
-        
-        Performance optimizations:
-        - Uses broadcast + sum instead of einsum for better GPU performance
-        - Avoids einsum overhead for simple tensor contractions
-        - Uses matmul for 2D contractions where applicable
+
+        The geometry (``shape_val`` / ``shape_grad`` / ``JxW``) is looked up
+        **inside** the returned closure, not captured when it is built: capturing
+        it froze the mesh at build time, so ``asm(points=new_points)`` silently
+        integrated on the old configuration and the gradient to ``points`` was
+        severed. The lookup is a cached attribute access, so this costs nothing.
+
+        Interpolation goes through the same ``einsum`` contractions as the vmap
+        path. The previous ``matmul`` / broadcast-and-sum forms assumed
+        ``point_data`` was scalar-valued (``[n_elem, n_basis]``) and silently
+        produced different results for vector-valued fields, which the vmap
+        path's ``"eb...,qb->eq..."`` handles by construction.
         """
         trans = self.transformation[element_type]
         proj = self.projector[element_type]
@@ -190,21 +230,20 @@ class NodeAssembler(nn.Module):
         fn = self.forward
         signature = inspect.signature(fn)
         param_keys = list(signature.parameters.keys())
-        
-        # Pre-compute static data
-        shape_val = trans.batch_shape_val(0, trans.n_quadrature)
-        shape_grad, jxw = trans.batch_shape_grad_jxw(
-            quadrature_start=0, quadrature_batch=trans.n_quadrature
-        )
-        # Pre-transpose shape_val for matmul: [n_quad, n_basis] -> [n_basis, n_quad]
-        shape_val_T = shape_val.T
-        
+
         def compiled_call(point_data_tensors: list, scalar_data_tensors: list) -> torch.Tensor:
             """Optimized call path using direct broadcast (no vmap)."""
+            # Geometry per call, so a deformed mesh is honoured and autograd
+            # reaches `points`.
+            shape_val = trans.batch_shape_val(0, trans.n_quadrature)
+            shape_grad, jxw = trans.batch_shape_grad_jxw(
+                quadrature_start=0, quadrature_batch=trans.n_quadrature
+            )
+
             # Build ele_point_data
             ele_point_data = {k: v[elements] for k, v in zip(point_data_keys, point_data_tensors)}
             scalar_data_dict = {k: v for k, v in zip(scalar_data_keys, scalar_data_tensors)}
-            
+
             # Build args with proper shapes for broadcast
             args = []
             for key in param_keys:
@@ -213,30 +252,43 @@ class NodeAssembler(nn.Module):
                 elif key == "gradv":
                     args.append(shape_grad)  # [n_element, n_quad, n_basis, n_dim]
                 elif key in ele_point_data:
-                    # Interpolate to quadrature points: [n_element, n_basis] @ [n_basis, n_quad] -> [n_element, n_quad]
-                    # Use matmul instead of einsum for better performance
-                    args.append(torch.matmul(ele_point_data[key], shape_val_T))
+                    # [n_element, n_basis, ...] -> [n_element, n_quad, ...]
+                    args.append(torch.einsum(
+                        "eb...,qb->eq...", ele_point_data[key], shape_val))
                 elif key.startswith("grad") and key[4:] in ele_point_data:
-                    # Gradient at quadrature points: [n_element, n_basis] -> [n_element, n_quad, n_dim]
-                    # Use broadcast + sum instead of einsum: 3.7x faster
-                    # einsum("eb,eqbd->eqd") == (x[:, None, :, None] * shape_grad).sum(dim=2)
-                    args.append((ele_point_data[key[4:]][:, None, :, None] * shape_grad).sum(dim=2))
+                    # [n_element, n_basis, ...] -> [n_element, n_quad, ..., n_dim]
+                    args.append(torch.einsum(
+                        "eb...,eqbd->eq...d", ele_point_data[key[4:]], shape_grad))
                 elif key in scalar_data_dict:
                     args.append(scalar_data_dict[key])
-            
+                else:
+                    raise _FastPathUnsupported(
+                        f"argument {key!r} of forward() cannot be supplied by the "
+                        f"compile() fast path"
+                    )
+
             # Call forward directly - it should handle broadcast automatically
             # The forward function is written for scalar inputs but works with broadcast
             # because PyTorch broadcasting rules apply
-            batch_integral = fn(*args)  # [n_element, n_quad, n_basis]
-            
-            # Integrate over quadrature points using broadcast + sum instead of einsum
-            # einsum("eqb,eq->eb") == (result * jxw[:, :, None]).sum(dim=1)
-            # This is ~3x faster than einsum
-            batch_integral = (batch_integral * jxw[:, :, None]).sum(dim=1)  # [n_element, n_basis]
-            
+            try:
+                batch_integral = fn(*args)  # [n_element, n_quad, n_basis]
+                # Integrate over quadrature points using broadcast + sum instead
+                # of einsum: einsum("eqb,eq->eb") == (r * jxw[:, :, None]).sum(1)
+                batch_integral = (batch_integral * jxw[:, :, None]).sum(dim=1)
+            except RuntimeError as exc:
+                # The fast path hands `forward` leading [n_quadrature, ...] /
+                # [n_element, n_quadrature, ...] dimensions instead of scalars,
+                # which is a stricter contract than the documented vmap one.
+                # A form written to the documented contract may simply not
+                # broadcast -- that is not the user's bug, so re-route rather
+                # than surfacing a shape error from inside their own code.
+                raise _FastPathUnsupported(
+                    f"forward() is not broadcast-compatible ({exc})"
+                ) from exc
+
             # Project to nodes
             return proj(batch_integral).flatten()
-        
+
         return compiled_call
 
     def __call__(self, 
@@ -293,13 +345,27 @@ class NodeAssembler(nn.Module):
             assert value.shape[0] == points.shape[0], f"the shape of {key} should be [n_point, ...], but got {value.shape}"
  
         # Use fast path if enabled (bypasses vmap, uses direct broadcast)
-        if self._compile and len(self.element_types) == 1 and func is None:
+        if (self._compile and len(self.element_types) == 1 and func is None
+                and not self._fast_path_disabled):
             element_type = self.element_types[0]
-            point_data_keys = sorted([k for k in point_data.keys() if k != "x"])
+            # "x" is supplied like any other nodal field, so a form taking `x`
+            # behaves the same on both paths.
+            point_data_keys = sorted(point_data.keys())
             scalar_data_keys = sorted(scalar_data.keys())
-            cache_key = f"call_{element_type}_{tuple(point_data_keys)}_{tuple(scalar_data_keys)}"
-            
-            if self._compiled_call_fn is None or getattr(self, '_compiled_cache_key', None) != cache_key:
+            # The key must pin everything the closure specialises on. Names alone
+            # meant a [n_pt] field and a [n_pt, C] field shared a compiled
+            # function, and a device or dtype switch reused the old one.
+            cache_key = (
+                "call", element_type,
+                tuple((k, tuple(point_data[k].shape[1:]),
+                       str(point_data[k].dtype)) for k in point_data_keys),
+                tuple(scalar_data_keys),
+                str(points.dtype), str(points.device),
+            )
+
+            rebuilt = (self._compiled_call_fn is None
+                       or getattr(self, '_compiled_cache_key', None) != cache_key)
+            if rebuilt:
                 # Build fast call function (uses broadcast, not vmap)
                 raw_fn = self._build_compiled_call(point_data_keys, scalar_data_keys, element_type)
                 # Optionally compile with torch.compile for additional optimization
@@ -308,11 +374,38 @@ class NodeAssembler(nn.Module):
                 else:
                     self._compiled_call_fn = raw_fn
                 self._compiled_cache_key = cache_key
-            
+
             # Call fast function
             point_data_tensors = [point_data[k] for k in point_data_keys]
             scalar_data_tensors = [scalar_data[k] for k in scalar_data_keys]
-            return self._compiled_call_fn(point_data_tensors, scalar_data_tensors)
+            try:
+                fast_out = self._compiled_call_fn(
+                    point_data_tensors, scalar_data_tensors)
+            except _FastPathUnsupported as exc:
+                self._disable_fast_path(
+                    f"{type(self).__name__}.forward() is not compatible with the "
+                    f"compile() fast path ({exc})")
+            else:
+                if not (self._compile_validate and rebuilt):
+                    return fast_out
+                # First call for this signature: check the fast path against the
+                # vmap path once. A form can *broadcast* under the fast path and
+                # still mean something different (the leading dims differ), which
+                # no exception can reveal -- so the only honest check is to
+                # compare the two results.
+                reference = self._call_via_vmap(
+                    points, point_data, scalar_data, batch_size)
+                if (fast_out.shape == reference.shape
+                        and torch.allclose(fast_out, reference,
+                                           rtol=1e-9, atol=1e-11)):
+                    return fast_out
+                self._disable_fast_path(
+                    f"{type(self).__name__}.forward() produces a different result "
+                    f"under the compile() fast path than under vmap "
+                    f"(shapes {tuple(fast_out.shape)} vs "
+                    f"{tuple(reference.shape)}); the form relies on its arguments "
+                    f"arriving as scalars")
+                return reference
 
         # Original vmap path
         fn = self.forward if func is None else func
@@ -418,6 +511,7 @@ class NodeAssembler(nn.Module):
                 fullgraph: bool = False,
                 dynamic: Optional[bool] = None,
                 backend: str = "inductor",
+                validate: bool = True,
                 **kwargs) -> "NodeAssembler":
         r"""Enable fast mode for the assembler to speed up computation.
         
@@ -462,6 +556,18 @@ class NodeAssembler(nn.Module):
             Whether to use dynamic shapes. Default is ``None`` (auto-detect)
         backend : str, optional
             Compilation backend. Default is ``"inductor"``
+        validate : bool, optional
+            On the first call for each argument signature, run the vmap path too
+            and compare. The fast path imposes a stricter contract on ``forward``
+            (arguments arrive with leading quadrature / element dimensions rather
+            than as scalars), and a form written to the documented scalar
+            contract can *broadcast* under the fast path while computing
+            something different — which no exception can reveal. When the two
+            disagree, the fast path is disabled for this assembler with a
+            :class:`UserWarning` and the vmap result is returned. Costs one extra
+            vmap assembly per signature, which is negligible against the tight
+            loop the fast path exists for. Default is ``True``; set ``False``
+            only if you have verified parity yourself.
         **kwargs : dict
             Additional keyword arguments passed to ``torch.compile``
         
@@ -476,6 +582,9 @@ class NodeAssembler(nn.Module):
         is_compiled : Check if fast mode is enabled
         """
         self._compile = True
+        self._fast_path_disabled = False
+        self._compiled_call_fn = None
+        self._compile_validate = validate
         self._compile_options = {
             "mode": mode,
             "fullgraph": fullgraph,
@@ -522,6 +631,7 @@ class NodeAssembler(nn.Module):
         self._compile = False
         self._compile_options = {}
         self._compiled_call_fn = None
+        self._fast_path_disabled = False
         return self
     
     @property
