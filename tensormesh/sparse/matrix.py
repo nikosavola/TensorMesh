@@ -261,25 +261,50 @@ class SparseMatrix(_FEMSparsityMixin, SparseTensor):
     # ==================== Static Factory Methods ====================
 
     @staticmethod
-    def from_scipy_coo(matrix: scipy.sparse.coo_matrix,
+    def from_scipy_coo(matrix: scipy.sparse.spmatrix,
                        device: str = "cpu",
-                       dtype: torch.dtype = torch.float) -> 'SparseMatrix':
-        """Wrap a :class:`scipy.sparse.coo_matrix` as a :class:`SparseMatrix`.
+                       dtype: Optional[torch.dtype] = None) -> 'SparseMatrix':
+        """Wrap a :mod:`scipy.sparse` matrix as a :class:`SparseMatrix`.
+
+        The values are converted from the source dtype directly, so a float64
+        matrix round-trips bit-exactly and a complex matrix keeps its imaginary
+        part. (This used to go through an unconditional ``astype(np.float32)``,
+        which silently truncated float64 to 8 significant digits and discarded
+        the imaginary part of a complex matrix.)
 
         Parameters
         ----------
-        matrix : scipy.sparse.coo_matrix
-            Source matrix.
+        matrix : scipy.sparse.spmatrix
+            Source matrix. Any sparse format is accepted; non-COO inputs are
+            converted with :meth:`~scipy.sparse.spmatrix.tocoo`.
         device : str, default ``"cpu"``
             Target torch device.
-        dtype : torch.dtype, default ``torch.float``
-            Target value dtype.
+        dtype : torch.dtype, optional
+            Target value dtype. ``None`` (the default) keeps the source dtype,
+            which for the float64 convention used throughout TensorMesh is
+            almost always what the caller wants.
 
         Returns
         -------
         SparseMatrix
+
+        Raises
+        ------
+        TypeError
+            If a complex source matrix is asked for a real ``dtype``, which
+            would silently drop the imaginary part.
         """
-        edata = torch.from_numpy(matrix.data.astype(np.float32)).to(device).type(dtype)
+        if not scipy.sparse.isspmatrix_coo(matrix):
+            matrix = matrix.tocoo()
+        if np.iscomplexobj(matrix.data) and dtype is not None and not dtype.is_complex:
+            raise TypeError(
+                f"cannot represent a complex matrix as {dtype} without "
+                f"discarding the imaginary part; pass dtype=torch.complex128 "
+                f"(or complex64), or dtype=None to keep the source dtype"
+            )
+        edata = torch.from_numpy(matrix.data).to(device)
+        if dtype is not None:
+            edata = edata.to(dtype)
         row = torch.from_numpy(matrix.row.astype(np.int64)).to(device)
         col = torch.from_numpy(matrix.col.astype(np.int64)).to(device)
         return SparseMatrix(edata, row, col, matrix.shape)
