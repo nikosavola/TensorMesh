@@ -80,7 +80,7 @@ def test_voigt_voigt_stiffness():
     assert torch.allclose(C, expected)
 
     # Test invalid dimensions
-    with pytest.raises(Exception):
+    with pytest.raises(AssertionError):
         elasticity.voigt_stiffness(E, nu, dim=4)
 
 

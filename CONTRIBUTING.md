@@ -25,4 +25,29 @@ A 30-second summary if you're in a hurry:
    `Signed-off-by: Your Name <your@email>`. Just pass `-s` to `git
    commit` and Git adds the line for you.
 
+## Local checks
+
+The CI gates below run on every PR; run them locally first:
+
+```bash
+pytest tests/ -q                 # suite; DeprecationWarning/FutureWarning are errors
+ruff check tensormesh tests      # blocking lint (narrow, correctness-focused set)
+mypy tensormesh                  # informational for now
+python -O -m pytest tests/ -q    # informational: see the note in ci.yml
+```
+
+Two conventions the tooling enforces or assumes:
+
+- **Warnings are errors.** `DeprecationWarning` and `FutureWarning` fail the
+  suite, so an announced PyTorch behaviour change (a `torch.cross` without
+  `dim=`, a `torch.meshgrid` without `indexing=`) is caught at the PR rather
+  than after the default flips. If you are deliberately testing a deprecated
+  API, assert the warning with `pytest.warns(...)`.
+- **`assert` is for internal invariants, not input validation.** Anything that
+  checks a caller-supplied argument should raise `TypeError` (wrong type or
+  dtype), `ValueError` (wrong shape or value) or `RuntimeError` (wrong state),
+  because `python -O` strips `assert` and a stripped shape check turns bad input
+  into a silently wrong result rather than an error. Post-conditions and
+  cannot-happen branches are exactly what `assert` is for.
+
 [full]: https://docs.tensor-mesh.com/community/contributing.html

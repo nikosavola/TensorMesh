@@ -36,7 +36,7 @@ def dense_connect(x:torch.Tensor)->torch.Tensor:
     torch.Tensor
         2D Tensor of shape [2, n_batch * n_node^2]
     """
-    dense          = lambda x: torch.stack(torch.meshgrid(x,x),-1) # [n]->[n^2, 2]
+    dense          = lambda x: torch.stack(torch.meshgrid(x, x, indexing="ij"), -1) # [n]->[n^2, 2]
     parallel_dense = vmap(dense) # [n_batch, n]->[n_batch, n^2, 2]
     return parallel_dense(x).reshape(-1, 2).T # [2, n_batch * n**2]
 
@@ -126,7 +126,7 @@ def node_adjacency(elements:torch.Tensor | Iterable[torch.Tensor],
     SparseMatrix
         the adjacency matrix of nodes :math:`[|\\mathcal V|,|\\mathcal V|]`, where :math:`|\\mathcal V|` is the number of nodes
     """
-    dense_connect = lambda y: vmap(lambda x:torch.stack(torch.meshgrid(x,x),-1))(y).reshape(-1, 2).T
+    dense_connect = lambda y: vmap(lambda x:torch.stack(torch.meshgrid(x, x, indexing="ij"), -1))(y).reshape(-1, 2).T
 
     if isinstance(elements, torch.Tensor):
         edges = dense_connect(elements)

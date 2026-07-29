@@ -48,6 +48,7 @@ lives on the same partition); fresh constructions (``partition``,
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 from typing import Optional, Tuple
 
 import torch
@@ -67,6 +68,9 @@ except ImportError:
     _DIST_AVAILABLE = False
 
 from ..sparse.mixin import _FEMSparsityMixin
+
+if TYPE_CHECKING:                       # annotation-only; avoids a cycle
+    from ..sparse import SparseMatrix
 
 
 def _generate_partition_uuid() -> int:

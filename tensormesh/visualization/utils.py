@@ -201,7 +201,7 @@ def mesh_to_pyvista(mesh, point_data=None, cell_data=None, linearize=False):
         m_io.cells = new_cells
 
     # 4. Save and Read
-    tmp_filename = f".tmp_mesh_{os.getpid()}_{np.random.randint(0, 10000)}.vtu"
+    tmp_filename = f".tmp_mesh_{os.getpid()}_{np.random.default_rng().integers(0, 10000)}.vtu"
     
     try:
         m_io.write(tmp_filename)

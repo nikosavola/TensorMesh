@@ -177,11 +177,11 @@ class Mesh(nn.Module):
         tensor per type.
         """
         if isinstance(value, torch.Tensor):
-            assert isinstance(self.elements(), torch.Tensor), f"Only for homogenous elements, value can be passed as torch.Tensor, else it should be Dict[element_type,torch.Tensor]"
+            assert isinstance(self.elements(), torch.Tensor), "Only for homogenous elements, value can be passed as torch.Tensor, else it should be Dict[element_type,torch.Tensor]"
             assert value.shape[0] == self.elements().shape[0], f"the first dimension of value should be {self.elements().shape[0]}, but got {value.shape[0]}"
             self.cell_data[self.default_element_type][key] =  value    
         else:
-            assert isinstance(value, dict), f"The value should be either torch.Tensor or Dict[element_type, torch.Tensor]"
+            assert isinstance(value, dict), "The value should be either torch.Tensor or Dict[element_type, torch.Tensor]"
             assert len(set(self.default_element_type).difference(value.keys())) == 0, f"The keys of value should be exactly the same as default_element_type, but got {value.keys()}"
 
             for element_type, _value in value.items():

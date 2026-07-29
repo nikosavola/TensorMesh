@@ -161,7 +161,6 @@ class NodeAssembler(nn.Module):
         return next(iter(self.transformation.values())).dtype
 
     def type(self,  dtype:torch.dtype):
-        super().__doc__
         if dtype == torch.float64:
             self.double()
         elif dtype == torch.float32:

@@ -51,7 +51,7 @@ def _compute_partition_ids(dmesh: "DistributedMesh") -> torch.Tensor:
         unset = cur > r
         partition_ids[orig[unset]] = r
     assert (partition_ids < world).all(), \
-        f"some nodes unassigned to any rank"
+        "some nodes unassigned to any rank"
     return partition_ids
 
 

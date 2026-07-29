@@ -133,7 +133,7 @@ def spsolve(edata, row, col, shape, b,
         f"All inputs must be on same device, got {edata.device}, {row.device}, {col.device}, {b.device}"
     
     if edata.dtype != torch.float64:
-        warnings.warn("float64 recommended for better accuracy in spsolve")
+        warnings.warn("float64 recommended for better accuracy in spsolve", stacklevel=2)
     
     # Handle batched RHS
     is_batched = len(b.shape) == 2
@@ -150,8 +150,7 @@ def spsolve(edata, row, col, shape, b,
     # Fallback to legacy solvers
     warnings.warn(
         "torch-sla not available, using fallback solver. "
-        "Install torch-sla for better performance: pip install torch-sla"
-    )
+        "Install torch-sla for better performance: pip install torch-sla", stacklevel=2)
     return _solve_fallback(
         edata, row, col, shape, b,
         backend=backend, tol=tol, max_iter=max_iter, x0=x0,

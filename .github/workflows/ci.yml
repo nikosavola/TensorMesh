@@ -55,7 +55,115 @@ jobs:
           pip install -e ".[test]"
 
       - name: Run test suite
-        # CPU + float64 by convention; the CUDA-only tests carry
-        # @pytest.mark.skipif(not torch.cuda.is_available()) and report as
-        # skipped here rather than failing.
-        run: pytest tests/ -v
+        # CPU by convention; the CUDA-only tests carry
+        # @pytest.mark.skipif(not torch.cuda.is_available()) (or the `cuda`
+        # marker handled in tests/conftest.py) and report as skipped here
+        # rather than failing.
+        #
+        # NOTE: no GPU runner exists, so every GPU path -- cudss_solve,
+        # cupy_mm, the whole distributed package -- is skipped in CI and has
+        # never been executed by it. A periodic self-hosted or on-demand GPU
+        # job is the remaining gap; see the tracking issue.
+        run: pytest tests/ -v --cov=tensormesh --cov-report=term-missing
+
+      - name: Coverage summary
+        # Reported, not gated: a floor is only meaningful once there is a
+        # baseline to hold, so set --cov-fail-under in a follow-up.
+        run: coverage report --skip-covered | tail -20
+        continue-on-error: true
+
+  lint:
+    name: lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install ruff
+      # Blocking: the rule set in pyproject.toml is narrow and green today.
+      - name: ruff check
+        run: ruff check tensormesh tests
+      - name: ruff format --check
+        run: ruff format --check --diff tensormesh tests
+        continue-on-error: true    # formatting is not yet applied tree-wide
+
+  lint-backlog:
+    name: lint backlog (informational)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install ruff
+      # Non-blocking: the wider set (unused imports/locals, typing
+      # modernisation, relative-import policy) is a visible backlog, not a gate.
+      # Promote rules into pyproject.toml's `select` as they are worked down.
+      - name: ruff check (wider rules)
+        run: ruff check --select E,W,F,B,UP,NPY,TID --statistics tensormesh tests
+        continue-on-error: true
+
+  typecheck:
+    name: typecheck (mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install package (CPU-only torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e "." mypy
+      # Non-blocking for now: ~450 findings on the first run, most of them mypy
+      # not following the mixin / decorator patterns rather than real defects.
+      # It already earned its place -- it found Mesh.gen_cylinder (which does
+      # not exist) and an element_type argument gen_hollow_cube does not take,
+      # both reachable from BatchLinearElasticitySolver.create_3d. Make this
+      # blocking once the count is down.
+      - name: mypy
+        run: mypy tensormesh
+        continue-on-error: true
+
+  test-optimized:
+    name: tests with assertions stripped (python -O)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install OpenGL / X11 runtime libs for gmsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libglu1-mesa libgl1 libx11-6 libxrender1 libxcursor1 \
+            libxft2 libxinerama1 libxfixes3 libfontconfig1
+      - name: Install package (CPU-only torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[test]"
+      # The library validates public arguments with `assert` (464 of them),
+      # which python -O strips entirely. This job is EXPECTED RED today: four
+      # tests assert that malformed input is rejected, and under -O the guard
+      # simply disappears --
+      #
+      #   tests/functional/test_elasticity.py::test_voigt_voigt_stiffness
+      #   tests/functional/test_elasticity.py::test_voigt_shape_val
+      #   tests/functional/test_elasticity.py::test_voigt_shape_grad
+      #   tests/mesh/test_mesh.py::TestMeshPointData::test_register_point_data_wrong_size
+      #
+      # which is the point: it makes the exposure visible instead of
+      # theoretical. Flip continue-on-error off once public-API validation has
+      # moved from assert to TypeError/ValueError (tracked separately); the job
+      # then guards against regressing back to asserts.
+      - name: Run test suite under -O
+        run: python -O -m pytest tests/ -q
+        continue-on-error: true

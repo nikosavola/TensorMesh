@@ -139,7 +139,7 @@ def draw_element_value_2d( points:Union[torch.Tensor,np.ndarray],
             assert (alpha[key] >= 0).all(), f"alpha for {key} should be greater or equal 0"
             assert (alpha[key] <= 1).all(), f"alpha for {key} should be less or equal 1"
     if isinstance(alpha, float):
-        assert 0 <= alpha <= 1, f"alpha should be between 0 and 1"
+        assert 0 <= alpha <= 1, "alpha should be between 0 and 1"
 
     # to numpy
     points = as_ndarray(points)

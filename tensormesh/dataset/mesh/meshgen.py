@@ -337,7 +337,8 @@ class MeshGen:
 
         # Check if we're trying to use hex elements
         if self.element_type == "hexahedron" or any(obj in self.hex_objects for obj in self.default_objects):
-            warn("Spheres cannot be properly meshed with hexahedral elements. Using tetrahedral elements instead.")
+            warn("Spheres cannot be properly meshed with hexahedral elements. "
+                 "Using tetrahedral elements instead.", stacklevel=2)
 
         sphere = gmsh.model.occ.addSphere(x, y, z, r)
         gmsh.model.occ.synchronize()

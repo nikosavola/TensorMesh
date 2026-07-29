@@ -123,7 +123,7 @@ def cg_py(indices, values, m, n, b, x0=None, atol=1e-5, max_iter=10000):
         rs_old = rs_new
        
     if torch.norm(A @ x - b) > atol:
-        warnings.warn(f"cg did not converge after {i} iterations. with residual {torch.norm(A @ x - b)}")
+        warnings.warn(f"cg did not converge after {i} iterations. with residual {torch.norm(A @ x - b)}", stacklevel=2)
 
     return x.view(-1)
 
@@ -243,7 +243,7 @@ def bicgstab_py(indices, values, m, n, b, x0=None, atol=1e-5, max_iter=10000):
         p = r + beta * (p - omega * v)
 
     if torch.norm(A @ x0 - b) > math.sqrt(atol):
-        warnings.warn(f"bicgstab did not converge after {max_iter} iterations. with residual {torch.norm(A @ x0 - b)}")
+        warnings.warn(f"bicgstab did not converge after {max_iter} iterations. with residual {torch.norm(A @ x0 - b)}", stacklevel=2)
 
     return x0.view(-1)
 

@@ -115,7 +115,7 @@ def draw_graph(sparse_matrix:Union[SparseMatrix,ScipySparseMatrix],
             radius = 0.01  # Size of the loop
             
             # Create a random direction for the loop orientation
-            random_dir = np.random.randn(3)
+            random_dir = np.random.default_rng(0).standard_normal(3)
             random_dir = random_dir / np.linalg.norm(random_dir)
             
             # Create two perpendicular vectors to form a plane

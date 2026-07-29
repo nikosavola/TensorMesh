@@ -110,12 +110,18 @@ def outwards_normal_3d(points: torch.Tensor, faces: Tuple[Tuple[int, ...], ...])
     faces_coords = points[tri_faces, :] # [n_faces, 3, dim]
     vec1 = faces_coords[:, 1] - faces_coords[:, 0] # [n_faces, dim]
     vec2 = faces_coords[:, 2] - faces_coords[:, 0] # [n_faces, dim]
-    normals = torch.cross(vec1, vec2) # [n_faces, dim]
+    # dim=-1 explicitly: bare torch.cross picks the *first* axis of size 3, so
+    # with exactly three faces it would contract over the face axis and return
+    # wrong normals. PyTorch also deprecated the implicit default and will
+    # change it to -1, which would silently alter results for every shape.
+    normals = torch.linalg.cross(vec1, vec2, dim=-1) # [n_faces, dim]
     mid_point  = faces_coords.mean(dim=1) # [n_faces, dim]
     inner_point= points.mean(dim=0, keepdim=True) # [1, dim]
     inner_vec  = inner_point - mid_point # [n_faces, dim]
     is_inwards = _vdot(inner_vec, normals) < 0 # [n_faces]
-    normals[is_inwards] *= -1
+    # torch.where, not in-place: normals may be autograd-tracked when the caller
+    # passes differentiable points, and an in-place write would break the graph.
+    normals = torch.where(is_inwards.unsqueeze(-1), -normals, normals)
     return _vnorm(normals)
 
 

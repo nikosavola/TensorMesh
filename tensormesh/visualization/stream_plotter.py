@@ -106,7 +106,7 @@ class StreamPlotter:
             if umin is not None and umax is not None:
                 img.set_clim(umin, umax)
             if show_colorbar:
-                assert ax in self.ax2cb, f"You should draw the point value with colorbar first before updating the colorbar"
+                assert ax in self.ax2cb, "You should draw the point value with colorbar first before updating the colorbar"
                 self.ax2cb[ax].update_normal(img)
         else: # draw from scratch
             img,_ = draw_point_value_2d(

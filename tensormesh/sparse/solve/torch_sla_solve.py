@@ -15,7 +15,7 @@ try:
     is_torch_sla_available = True
 except ImportError:
     is_torch_sla_available = False
-    warnings.warn("torch-sla not available. Install with: pip install torch-sla")
+    warnings.warn("torch-sla not available. Install with: pip install torch-sla", stacklevel=2)
 
 
 class SparseSolveTorchSLA(Function):

@@ -416,7 +416,7 @@ class Transformation(nn.Module):
             * :math:`D` = spatial dimension
         """
         if "_jacobian" not in self._buffers: # type: ignore
-            self.shape_grad
+            _ = self.shape_grad          # computes and caches _jacobian too
         return self._jacobian # type:ignore [n_element, n_quadrature, dim, dim]
     
     @property 

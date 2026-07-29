@@ -573,7 +573,10 @@ class CuDSSSolver:
                     self._lib.cudssConfigDestroy(self._config)
                 if self._handle:
                     self._lib.cudssDestroy(self._handle)
-            except:
+            except Exception:
+                # Best-effort teardown: the handles may already be invalid if
+                # the CUDA context went away first. Narrowed from a bare
+                # `except`, which also swallowed KeyboardInterrupt / SystemExit.
                 pass
 
 

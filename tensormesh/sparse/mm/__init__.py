@@ -62,7 +62,7 @@ def spmv(edata, row, col, shape, B, backend=None):
                 # Use torch backend when cupy is not available (scipy doesn't support CUDA)
                 return SparseMVTorch.apply(edata, row, col, shape, B)
         elif backend == 'cupy':
-            assert is_cupy_available, f"cupy is not available"
+            assert is_cupy_available, "cupy is not available"
             return SparseMVCupy.apply(edata, row, col, shape, B)
         elif backend == 'torch':
             return SparseMVTorch.apply(edata, row, col, shape, B)
@@ -115,7 +115,7 @@ def spmm(edata, row, col, shape, B, backend=None):
                 # Use torch backend when cupy is not available (scipy doesn't support CUDA)
                 return SparseMMTorch.apply(edata, row, col, shape, B)
         elif backend == 'cupy':
-            assert is_cupy_available, f"cupy is not available"
+            assert is_cupy_available, "cupy is not available"
             return SparseMMCupy.apply(edata, row, col, shape, B)
         elif backend == 'torch':
             return SparseMMTorch.apply(edata, row, col, shape, B)

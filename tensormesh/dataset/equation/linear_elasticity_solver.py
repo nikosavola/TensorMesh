@@ -181,7 +181,7 @@ class BatchLinearElasticitySolver(nn.Module):
                 ).tocsc()
                 
                 self._cupy_lu = cupyx.scipy.sparse.linalg.splu(A_cupy)
-                print(f"[BatchLinearElasticitySolver] CuPy LU factorization cached on GPU")
+                print("[BatchLinearElasticitySolver] CuPy LU factorization cached on GPU")
             except Exception as e:
                 print(f"[BatchLinearElasticitySolver] CuPy LU failed: {e}, falling back to CPU")
         
@@ -502,17 +502,21 @@ class BatchLinearElasticitySolver(nn.Module):
                 **mesh_kwargs
             )
         elif domain == "cylinder":
-            mesh = Mesh.gen_cylinder(
-                chara_length=chara_length,
-                order=order,
-                element_type=element_type,
-                **mesh_kwargs
+            # Mesh has no gen_cylinder generator; this branch raised a bare
+            # AttributeError from inside Mesh. Surfaced explicitly until a
+            # cylinder generator exists (see gen_* on Mesh for what is
+            # available).
+            raise NotImplementedError(
+                "domain='cylinder' is not available: Mesh has no gen_cylinder "
+                "generator. Build the mesh yourself and pass it via mesh=, or "
+                "use one of 'cube', 'sphere', 'hollow_cube'."
             )
         elif domain == "hollow_cube":
+            # gen_hollow_cube takes no element_type (it is tetrahedra-only);
+            # passing one raised TypeError.
             mesh = Mesh.gen_hollow_cube(
                 chara_length=chara_length,
                 order=order,
-                element_type=element_type,
                 **mesh_kwargs
             )
         else:

@@ -103,7 +103,7 @@ def draw_face(mesh, color="blue",
     ax: matplotlib.axes.Axes
         the axis
     """
-    assert mesh.points.shape[-1] == 2, f"Currently, only 2D mesh is supported"
+    assert mesh.points.shape[-1] == 2, "Currently, only 2D mesh is supported"
 
     lines = mesh.element('line').cpu().numpy()
 

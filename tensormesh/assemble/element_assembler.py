@@ -555,7 +555,7 @@ class ElementAssembler(nn.Module):
             F_int = u.grad
             
         """
-        assert isinstance(point_data, dict) or point_data is None, f"point_data should be a dict"
+        assert isinstance(point_data, dict) or point_data is None, "point_data should be a dict"
         if point_data is None: point_data = {}
         if element_data is None: element_data = {element_type:{} for element_type in self.element_types}
         else:

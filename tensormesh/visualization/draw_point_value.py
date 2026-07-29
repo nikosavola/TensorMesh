@@ -15,7 +15,7 @@ from matplotlib.axes import Axes
 from scipy.interpolate import griddata
 from mpl_toolkits.mplot3d.axes3d import Axes3D
 from mpl_toolkits.mplot3d.art3d import Path3DCollection
-from typing import List, Union, Tuple
+from typing import List, Tuple
 from .utils import as_ndarray, as_tensor, dim
 from ..element import element_type2order,\
                       element_type2dimension,\
@@ -318,7 +318,7 @@ def draw_point_value_3d_interpolation(points: Union[torch.Tensor, np.ndarray],
     assert dim(points) == 2, f"points.dim() must be 2, but got {dim(points)}"
     assert points.shape[1] == 3, f"points.shape[1] must be 3, but got {points.shape[1]}"
     assert dim(point_values) == 1, f"point_values.dim() must be 1, but got {dim(point_values)}"
-    assert point_values.shape[0] == points.shape[0], f"point_values.shape[0] must be equal to points.shape[0]"
+    assert point_values.shape[0] == points.shape[0], "point_values.shape[0] must be equal to points.shape[0]"
     assert density > 0, f"density must be greater than 0, but got {density}"
 
     # input prepare
@@ -385,7 +385,7 @@ def update_point_value_3d_interpolation(img: Path3DCollection,
     assert dim(points) == 2, f"points.dim() must be 2, but got {dim(points)}"
     assert points.shape[1] == 3, f"points.shape[1] must be 3, but got {points.shape[1]}"
     assert dim(point_values) == 1, f"point_values.dim() must be 1, but got {dim(point_values)}"
-    assert point_values.shape[0] == points.shape[0], f"point_values.shape[0] must be equal to points.shape[0]"
+    assert point_values.shape[0] == points.shape[0], "point_values.shape[0] must be equal to points.shape[0]"
 
     points_np = as_ndarray(points)
     point_values_np = as_ndarray(point_values)

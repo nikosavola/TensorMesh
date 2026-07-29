@@ -157,7 +157,7 @@ class BatchPoissonSolver(nn.Module):
                 
                 # Pre-compute LU factorization on GPU
                 self._cupy_lu = cupyx.scipy.sparse.linalg.splu(A_cupy)
-                print(f"[BatchPoissonSolver] CuPy LU factorization cached on GPU")
+                print("[BatchPoissonSolver] CuPy LU factorization cached on GPU")
             except Exception as e:
                 print(f"[BatchPoissonSolver] CuPy LU failed: {e}, falling back to CPU")
     

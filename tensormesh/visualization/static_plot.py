@@ -95,7 +95,7 @@ def plot_deformation(mesh, displacement: torch.Tensor, file_name: str,
             # Subsample if too many (>30) to avoid clutter
             if len(load_pts) > 30:
                 # Random sampling
-                indices = np.random.choice(len(load_pts), 30, replace=False)
+                indices = np.random.default_rng(0).choice(len(load_pts), 30, replace=False)
                 load_pts = load_pts[indices]
                 load_vecs = load_vecs[indices]
             

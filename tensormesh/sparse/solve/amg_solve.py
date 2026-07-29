@@ -19,7 +19,7 @@ try:
     is_pyamg_available = True
 except ImportError:
     is_pyamg_available = False
-    warnings.warn("pyamg not available. Install with: pip install pyamg")
+    warnings.warn("pyamg not available. Install with: pip install pyamg", stacklevel=2)
 
 
 def cg_amg(indices, values, m, n, b, x0=None, atol=1e-5, max_iter=10000, 
@@ -134,8 +134,7 @@ def cg_amg(indices, values, m, n, b, x0=None, atol=1e-5, max_iter=10000,
         residual = np.linalg.norm(A_scipy @ x_np - b_np)
         warnings.warn(
             f"{method.upper()} did not converge (exit={exit_code}), "
-            f"residual={residual:.2e}"
-        )
+            f"residual={residual:.2e}", stacklevel=2)
     
     # Convert back to torch
     x = torch.tensor(x_np, dtype=dtype, device=device)

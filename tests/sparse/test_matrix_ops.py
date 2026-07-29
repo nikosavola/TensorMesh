@@ -218,7 +218,12 @@ class TestSparseMatrixLayout:
         B = SparseMatrix(val2, row, col, (3, 3))
         
         assert A.has_same_layout(B)
-        assert A.has_same_layout(A.layout_hash)
+        # layout_hash is deprecated but must keep working; assert the warning
+        # rather than letting it leak (the suite treats DeprecationWarning as an
+        # error, so an accidental internal use is caught).
+        with pytest.warns(DeprecationWarning, match="layout_hash is deprecated"):
+            legacy = A.layout_hash
+        assert A.has_same_layout(legacy)
     
     def test_different_layout(self):
         """Test different layouts."""
