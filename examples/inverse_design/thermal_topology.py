@@ -74,7 +74,14 @@ def optimize(device="cpu", n_iter=60, h=0.025,
 
     rho = torch.full((n_elem,), V, dtype=torch.float64,
                      device=device, requires_grad=True)
-    optim = OCOptimizer(rho, vf=V, move_limit=move_limit)
+    # gen_rectangle gives an unstructured mesh whose triangles differ in area,
+    # so the volume constraint must be weighted by element volume rather than by
+    # element count -- otherwise the constraint that gets enforced is not V and
+    # the design is biased toward the finely meshed regions.
+    element_volumes = (SIMPLaplace.from_mesh(mesh)
+                       .transformation["triangle"].JxW.sum(dim=1).double())
+    optim = OCOptimizer(rho, vf=V, move_limit=move_limit,
+                        element_volumes=element_volumes)
 
     def fem_solve(rho):
         kappa = kmin + (1.0 - kmin) * rho ** p_simp          # SIMP, [n_elem]
