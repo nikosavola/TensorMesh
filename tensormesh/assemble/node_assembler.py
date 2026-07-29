@@ -6,6 +6,7 @@ from typing import Dict, Optional, Callable, Literal
 import torch
 import torch.nn as nn
 
+from ._inputs import normalize_scalar_data
 from .projector import ReduceProjector, SparseProjector
 from ..element import Transformation, element_type2dimension
 from ..nn import BufferDict
@@ -259,7 +260,10 @@ class NodeAssembler(nn.Module):
             can appear as ``forward`` parameters (e.g. ``"f"``) and as
             gradients (``"gradf"``).
         scalar_data : dict[str, scalar or torch.Tensor], optional
-            Global scalars passed verbatim to ``forward``.
+            Global scalars passed verbatim to ``forward``. Python numbers are
+            wrapped as 0-d tensors in the assembly dtype; tensors are passed
+            through as-is, so a ``requires_grad`` scalar stays connected to the
+            autograd graph.
         batch_size : int, optional
             Batch size for quadrature points. Defaults to ``1`` (process
             one quadrature point at a time); pass ``-1`` to process all
@@ -286,6 +290,11 @@ class NodeAssembler(nn.Module):
                 trans.update_points(points) # type:ignore
 
         point_data["x"] = points # type:ignore
+
+        # Python scalars adopt the assembly precision; tensors keep their
+        # identity (and their place in the autograd graph).
+        scalar_data = normalize_scalar_data(
+            scalar_data, dtype=points.dtype, device=points.device)
 
         self = self.type(points.dtype).to(points.device) # type:ignore
 
@@ -322,7 +331,9 @@ class NodeAssembler(nn.Module):
             (lambda x: x=="v"     , InputBroadcast(False, True,  True)), # [:        , n_quadrature, n_v_basis]
             (lambda x: x=="gradv" , InputBroadcast(True,  True,  True)), # [n_element, n_quadrature, n_v_basis, n_dim]
             (lambda x: x in scalar_data.keys(),
-                                    InputBroadcast(True, True,  True)),
+                                    # Closed over, not mapped: a 0-d tensor has
+                                    # no dim 0 to vmap along.
+                                    InputBroadcast(False, False, False)),
             (lambda x: x in point_data.keys(),
                                     InputBroadcast(True, True,  False)),  # [n_element, n_quadrature,        :]
             (lambda x: x in {"grad" + key for key in point_data.keys()},

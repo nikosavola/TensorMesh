@@ -6,6 +6,7 @@ from typing import Optional, Callable, List, Mapping, Union
 import torch
 import torch.nn as nn
 
+from ._inputs import normalize_scalar_data
 from .projector import ReduceProjector, SparseProjector, Projector
 from .topology import build_edges
 from ..nn import BufferDict
@@ -265,6 +266,10 @@ class ElementAssembler(nn.Module):
             element type is present.
         scalar_data : Mapping[str, scalar or torch.Tensor], optional
             Global scalars passed verbatim to ``forward`` (no broadcasting).
+            Python numbers are wrapped as 0-d tensors in the assembly dtype;
+            tensors are passed through as-is, so a ``requires_grad`` scalar
+            (e.g. a material constant being calibrated) stays connected to the
+            autograd graph.
         batch_size : int, optional
             Batch size for quadrature points. ``-1`` (default) processes all
             quadrature points at once; positive values split them into
@@ -299,13 +304,6 @@ class ElementAssembler(nn.Module):
                     for element_type in self.element_types:
                         assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]
         
-        # make sure scalar data is Dict[str, torch.Tensor]
-        if scalar_data is None:
-            scalar_data = {}
-        else:
-            scalar_data = {k:torch.tensor(v) for k,v in scalar_data.items()}
-
-
         # make sure points is torch.Tensor
         if points is None:
             points = next(iter(self.transformation.values())).points # type: ignore
@@ -316,6 +314,11 @@ class ElementAssembler(nn.Module):
         
 
         point_data["x"] = points # type:ignore [n_point, n_dim]
+
+        # Python scalars adopt the assembly precision; tensors keep their
+        # identity (and their place in the autograd graph).
+        scalar_data = normalize_scalar_data(
+            scalar_data, dtype=points.dtype, device=points.device)
 
         self = self.type(points.dtype).to(points.device) # type:ignore
 
@@ -336,7 +339,9 @@ class ElementAssembler(nn.Module):
             (lambda x: x in element_data.keys(),
                                     InputBroadcast(True, False, False, False)), # [n_element,            :,         :,         :]
             (lambda x: x in scalar_data.keys(),
-                                    InputBroadcast(True, True,  True,  True )),
+                                    # A global scalar is closed over, not mapped:
+                                    # a 0-d tensor has no dim 0 to vmap along.
+                                    InputBroadcast(False, False, False, False)),
             (lambda x: x in point_data.keys(),
                                     InputBroadcast(True, True,  False, False)),  # [n_element, n_quadrature,        :,         :]
             (lambda x: x in {"grad" + key for key in point_data.keys()},
@@ -571,9 +576,6 @@ class ElementAssembler(nn.Module):
                     for element_type in self.element_types:
                         assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]
         
-        if scalar_data is None: scalar_data = {}
-        else: scalar_data = {k:torch.tensor(v) for k,v in scalar_data.items()}
-
         if points is None:
             points = next(iter(self.transformation.values())).points
         else:
@@ -581,6 +583,8 @@ class ElementAssembler(nn.Module):
                 self.transformation[element_type].update_points(points)
         
         point_data["x"] = points
+        scalar_data = normalize_scalar_data(
+            scalar_data, dtype=points.dtype, device=points.device)
         self = self.type(points.dtype).to(points.device)
 
         fn = self.element_energy if func is None else func
@@ -592,7 +596,8 @@ class ElementAssembler(nn.Module):
         # - per-(element,quadrature): [n_elem, n_quad, ...] (e.g. history variables)
         broadcast_fns = [
             (lambda x: x in element_data.keys(), InputBroadcast(True, False, False, False)),
-            (lambda x: x in scalar_data.keys(), InputBroadcast(True, True, True, True)),
+            # Closed over, not mapped: a 0-d tensor has no dim 0 to vmap along.
+            (lambda x: x in scalar_data.keys(), InputBroadcast(False, False, False, False)),
             (lambda x: x in point_data.keys(), InputBroadcast(True, True, False, False)),
             (lambda x: x in {"grad" + key for key in point_data.keys()}, InputBroadcast(True, True, False, False)),
         ]

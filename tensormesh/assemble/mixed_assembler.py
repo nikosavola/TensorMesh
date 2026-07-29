@@ -77,6 +77,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 import torch
 import torch.nn as nn
 
+from ._inputs import normalize_scalar_data
 from .projector import ReduceProjector
 from .topology import build_edges, lagrange_boundary_mask, lagrange_dofmap
 from ..nn import BufferDict
@@ -993,10 +994,10 @@ class MixedElementAssembler(nn.Module):
                         f"{element_data[key][element_type].shape[0]}"
                     )
 
-        if scalar_data is None:
-            scalar_data = {}
-        else:
-            scalar_data = {k: torch.tensor(v) for k, v in scalar_data.items()}
+        # ``points`` may still be None here (resolved further down), so take the
+        # precision from the assembler itself.
+        scalar_data = normalize_scalar_data(
+            scalar_data, dtype=self.dtype, device=self.device)
 
         if field_data is None:
             field_data = {}

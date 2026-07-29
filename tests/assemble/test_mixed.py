@@ -122,16 +122,15 @@ def test_data_arguments_match_element_assembler(p1_mesh):
                  + (gradkappa * gradu).sum() * v + u * v
 
     class Ref(ElementAssembler):
-        # nu is baked in: ElementAssembler's scalar_data dispatch cannot
-        # take 0-d scalars (its in_dims broadcast assumes batched tensors)
-        def forward(self, u, v, gradu, gradv, kappa, gradkappa, rho):
+        def forward(self, u, v, gradu, gradv, kappa, gradkappa, rho, nu):
             # swap trial/test letters: u is the test (row) argument here
-            return 2.0 * rho * kappa * (gradv * gradu).sum() \
+            return nu * rho * kappa * (gradv * gradu).sum() \
                  + (gradkappa * gradv).sum() * u + v * u
 
     kw = dict(point_data={"kappa": kappa}, element_data={"rho": rho})
     K_mixed = _dense(Mixed.from_mesh(p1_mesh)(scalar_data={"nu": 2.0}, **kw))
-    K_ref = _dense(Ref.from_mesh(p1_mesh)(p1_mesh.points, **kw))
+    K_ref = _dense(Ref.from_mesh(p1_mesh)(
+        p1_mesh.points, scalar_data={"nu": 2.0}, **kw))
     np.testing.assert_allclose(K_mixed, K_ref, rtol=0, atol=1e-14)
 
 
