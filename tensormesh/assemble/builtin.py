@@ -15,6 +15,7 @@ from typing import Optional, Dict, Union, Callable
 import numpy as np
 import torch
 
+from ._inputs import with_coordinates, warn_on_precision_loss
 from .element_assembler import ElementAssembler, InputBroadcast
 from .facet_assembler import FacetAssembler
 from .node_assembler import NodeAssembler
@@ -857,13 +858,14 @@ class ContactAssembler(FacetAssembler):
             assert value.shape[0] == self.n_points
 
         if points is not None: 
-            self = self.type(points.dtype).to(points.device)
+            warn_on_precision_loss(self.dtype, points.dtype, type(self).__name__)
+            self.type(points.dtype).to(points.device)
             for element_type in self.element_types:
                 self.transformation[element_type].update_points(points)
         else:
             points = next(iter(self.transformation.values())).points
             
-        point_data["x"] = points
+        point_data = with_coordinates(point_data, points)
         
         fn = self.element_energy if func is None else func
         signature = inspect.signature(fn)

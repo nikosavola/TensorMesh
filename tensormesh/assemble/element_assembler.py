@@ -6,6 +6,7 @@ from typing import Optional, Callable, List, Mapping, Union
 import torch
 import torch.nn as nn
 
+from ._inputs import with_coordinates, warn_on_precision_loss
 from .projector import ReduceProjector, SparseProjector, Projector
 from .topology import build_edges
 from ..nn import BufferDict
@@ -306,6 +307,10 @@ class ElementAssembler(nn.Module):
             scalar_data = {k:torch.tensor(v) for k,v in scalar_data.items()}
 
 
+        # Capture the precision *before* update_points rewrites the points
+        # buffer (self.dtype reads through to it).
+        previous_dtype = self.dtype
+
         # make sure points is torch.Tensor
         if points is None:
             points = next(iter(self.transformation.values())).points # type: ignore
@@ -315,9 +320,10 @@ class ElementAssembler(nn.Module):
                 self.transformation[element_type].update_points(points) # type: ignore
         
 
-        point_data["x"] = points # type:ignore [n_point, n_dim]
+        point_data = with_coordinates(point_data, points)
 
-        self = self.type(points.dtype).to(points.device) # type:ignore
+        warn_on_precision_loss(previous_dtype, points.dtype, type(self).__name__)
+        self.type(points.dtype).to(points.device) # type:ignore
 
         for key, value in point_data.items():
             assert value.shape[0] == points.shape[0], f"the shape of {key} should be [n_point, ...], but got {value.shape}"
@@ -574,14 +580,16 @@ class ElementAssembler(nn.Module):
         if scalar_data is None: scalar_data = {}
         else: scalar_data = {k:torch.tensor(v) for k,v in scalar_data.items()}
 
+        previous_dtype = self.dtype
         if points is None:
             points = next(iter(self.transformation.values())).points
         else:
             for element_type in self.element_types:
                 self.transformation[element_type].update_points(points)
         
-        point_data["x"] = points
-        self = self.type(points.dtype).to(points.device)
+        point_data = with_coordinates(point_data, points)
+        warn_on_precision_loss(previous_dtype, points.dtype, type(self).__name__)
+        self.type(points.dtype).to(points.device)
 
         fn = self.element_energy if func is None else func
         signature = inspect.signature(fn)
@@ -764,6 +772,18 @@ class ElementAssembler(nn.Module):
 
         Much faster than :meth:`from_mesh` since the projector and the
         cached :class:`Transformation` are reused as-is.
+
+        .. warning::
+
+            "Reused as-is" means **shared by reference**, not copied. The two
+            assemblers hold the same :class:`~tensormesh.Transformation` and
+            :class:`~tensormesh.assemble.projector.Projector` modules, so a
+            dtype or device change on either one — including the implicit cast
+            that ``__call__`` performs to match its ``points`` argument —
+            applies to both. Calling one assembler with float32 points
+            therefore downgrades the precision of every sibling; TensorMesh
+            emits a :class:`UserWarning` when that happens. Use
+            :meth:`from_mesh` if the assemblers must be independent.
 
         Parameters
         ----------

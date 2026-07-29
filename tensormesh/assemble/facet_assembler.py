@@ -7,6 +7,7 @@ import torch.nn as nn
 
 from tensormesh.element.element_type import element_type2element
 
+from ._inputs import with_coordinates, warn_on_precision_loss
 from .projector import ReduceProjector, SparseProjector
 from ..element import element_type2dimension, Transformation
 from ..nn import BufferList
@@ -149,14 +150,15 @@ class FacetAssembler(nn.Module):
        
 
         if points is not None: 
-            self = self.type(points.dtype).to(points.device)
+            warn_on_precision_loss(self.dtype, points.dtype, type(self).__name__)
+            self.type(points.dtype).to(points.device)
             for element_type in self.element_types:
                 trans:Transformation = self.transformation[element_type] # type:ignore
                 trans.update_points(points)
         else:
             points = next(iter(self.transformation.values())).points # type:ignore
             
-        point_data["x"] = points # type:ignore
+        point_data = with_coordinates(point_data, points)
 
         for key, value in point_data.items():
             assert value.shape[0] == self.n_points, f"the shape of {key} should be [n_point, ...], but got {value.shape}"

@@ -77,6 +77,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 import torch
 import torch.nn as nn
 
+from ._inputs import with_coordinates, warn_on_precision_loss
 from .projector import ReduceProjector
 from .topology import build_edges, lagrange_boundary_mask, lagrange_dofmap
 from ..nn import BufferDict
@@ -1016,6 +1017,9 @@ class MixedElementAssembler(nn.Module):
                 checked[key] = (fname, values)
             field_data = checked
 
+        # Capture the precision before update_points rewrites the points buffer
+        # (self.dtype reads through to it).
+        previous_dtype = self.dtype
         if points is None:
             points = self._points
         else:
@@ -1026,8 +1030,9 @@ class MixedElementAssembler(nn.Module):
                 )
                 self.transformation[element_type].update_points(points)  # type: ignore
 
-        point_data["x"] = points  # type: ignore
+        point_data = with_coordinates(point_data, points)
 
+        warn_on_precision_loss(previous_dtype, points.dtype, type(self).__name__)
         self.type(points.dtype).to(points.device)
 
         for key, value in point_data.items():

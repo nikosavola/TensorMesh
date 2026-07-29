@@ -6,6 +6,7 @@ from typing import Dict, Optional, Callable, Literal
 import torch
 import torch.nn as nn
 
+from ._inputs import with_coordinates, warn_on_precision_loss
 from .projector import ReduceProjector, SparseProjector
 from ..element import Transformation, element_type2dimension
 from ..nn import BufferDict
@@ -277,6 +278,7 @@ class NodeAssembler(nn.Module):
         if scalar_data is None:
             scalar_data = {}
 
+        previous_dtype = self.dtype
         if points is None:
             points = next(iter(self.transformation.values())).points # type:ignore [n_point, n_dim]
         else:
@@ -285,9 +287,10 @@ class NodeAssembler(nn.Module):
                 trans:Transformation   = self.transformation[element_type] # type:ignore
                 trans.update_points(points) # type:ignore
 
-        point_data["x"] = points # type:ignore
+        point_data = with_coordinates(point_data, points)
 
-        self = self.type(points.dtype).to(points.device) # type:ignore
+        warn_on_precision_loss(previous_dtype, points.dtype, type(self).__name__)
+        self.type(points.dtype).to(points.device) # type:ignore
 
         for key, value in point_data.items():
             assert value.shape[0] == points.shape[0], f"the shape of {key} should be [n_point, ...], but got {value.shape}"

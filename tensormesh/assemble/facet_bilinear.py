@@ -24,6 +24,7 @@ from typing import Callable, Mapping, Optional
 
 import torch
 
+from ._inputs import with_coordinates, warn_on_precision_loss
 from .facet_assembler import FacetAssembler
 from ..sparse.matrix import SparseMatrix
 from ..vmap import vmap
@@ -63,15 +64,15 @@ class FacetBilinearAssembler(FacetAssembler):
         r"""Integrate the facet bilinear form; return a ``[N, N]`` SparseMatrix."""
         if point_data is None:
             point_data = {}
-        point_data = dict(point_data)
 
         if points is not None:
-            self = self.type(points.dtype).to(points.device)
+            warn_on_precision_loss(self.dtype, points.dtype, type(self).__name__)
+            self.type(points.dtype).to(points.device)
             for et in self.element_types:
                 self.transformation[et].update_points(points)
         else:
             points = next(iter(self.transformation.values())).points  # type: ignore
-        point_data["x"] = points  # type: ignore
+        point_data = with_coordinates(point_data, points)
         for key, value in point_data.items():
             assert value.shape[0] == self.n_points, \
                 f"point_data['{key}'] must be [n_points, ...], got {tuple(value.shape)}"
