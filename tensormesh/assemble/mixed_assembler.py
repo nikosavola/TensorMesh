@@ -572,7 +572,7 @@ class MixedElementAssembler(nn.Module):
         elif dtype == torch.float32:
             self.float()
         else:
-            raise Exception(f"the dtype {dtype} is not supported")
+            raise TypeError(f"the dtype {dtype} is not supported")
         return self
 
     def forward(self, *args):

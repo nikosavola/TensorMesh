@@ -117,7 +117,7 @@ class FacetAssembler(nn.Module):
         elif dtype == torch.float32:
             self.float()
         else:
-            raise Exception(f"the dtype {dtype} is not supported")
+            raise TypeError(f"the dtype {dtype} is not supported")
         return self
     
     def __call__(self, points:Optional[torch.Tensor] = None, 

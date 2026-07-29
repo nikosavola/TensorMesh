@@ -163,8 +163,12 @@ class Mesh(nn.Module):
         tensormesh.Mesh
             self will be returned
         """
-        assert key not in self.point_data.keys(), f"the key {key} already exists in point_data"
-        assert value.shape[0] == self.points.shape[0], f"the first dimension of value should be {self.points.shape[0]}, but got {value.shape[0]}"
+        if key in self.point_data.keys():
+            raise ValueError(f"the key {key} already exists in point_data")
+        if value.shape[0] != self.points.shape[0]:
+            raise ValueError(
+                f"the first dimension of value should be "
+                f"{self.points.shape[0]}, but got {value.shape[0]}")
         self.point_data.register_buffer(key, value)
 
         return self
@@ -177,15 +181,32 @@ class Mesh(nn.Module):
         tensor per type.
         """
         if isinstance(value, torch.Tensor):
-            assert isinstance(self.elements(), torch.Tensor), f"Only for homogenous elements, value can be passed as torch.Tensor, else it should be Dict[element_type,torch.Tensor]"
-            assert value.shape[0] == self.elements().shape[0], f"the first dimension of value should be {self.elements().shape[0]}, but got {value.shape[0]}"
+            if not isinstance(self.elements(), torch.Tensor):
+                raise TypeError(
+                    "value may be a torch.Tensor only for homogeneous meshes; "
+                    "for mixed-element meshes pass "
+                    "Dict[element_type, torch.Tensor]")
+            if value.shape[0] != self.elements().shape[0]:
+                raise ValueError(
+                    f"the first dimension of value should be "
+                    f"{self.elements().shape[0]}, but got {value.shape[0]}")
             self.cell_data[self.default_element_type][key] =  value    
         else:
-            assert isinstance(value, dict), f"The value should be either torch.Tensor or Dict[element_type, torch.Tensor]"
-            assert len(set(self.default_element_type).difference(value.keys())) == 0, f"The keys of value should be exactly the same as default_element_type, but got {value.keys()}"
+            if not isinstance(value, dict):
+                raise TypeError(
+                    "value should be either a torch.Tensor or "
+                    "Dict[element_type, torch.Tensor]")
+            if set(self.default_element_type).difference(value.keys()):
+                raise ValueError(
+                    f"the keys of value should be exactly "
+                    f"{self.default_element_type}, but got {list(value.keys())}")
 
             for element_type, _value in value.items():
-                assert _value.shape[0] == self.elements(element_type).shape[0], f"the first dimension of value should be {self.elements(element_type).shape[0]}, but got {_value.shape[0]}"
+                if _value.shape[0] != self.elements(element_type).shape[0]:
+                    raise ValueError(
+                        f"the first dimension of value should be "
+                        f"{self.elements(element_type).shape[0]}, but got "
+                        f"{_value.shape[0]}")
                 self.cell_data[element_type][key] = _value  
 
         return self
@@ -473,7 +494,9 @@ class Mesh(nn.Module):
             elif isinstance(self.default_eletyp, list):
                 return {k:self.cells[k] for k in self.default_element_type}
             else:
-                raise Exception(f"default_eletyp must be str or list, but got {type(self.default_eletyp)}")
+                raise TypeError(
+                    f"default_eletyp must be str or list, but got "
+                    f"{type(self.default_eletyp)}")
         elif isinstance(element_type, int):
             if element_type == -1:
                 element_type = self.dim
@@ -483,7 +506,8 @@ class Mesh(nn.Module):
         elif isinstance(element_type, Iterable):
             return {k:self.cells[k] for k in element_type}
         else:
-            raise Exception(f"element_type must be str or Iterable[str], but got {element_type}")
+            raise TypeError(
+                f"element_type must be str or Iterable[str], but got {element_type}")
     
     def clone(self)->'Mesh':
         """Return a deep copy of the mesh that preserves the autograd graph.
@@ -649,7 +673,8 @@ class Mesh(nn.Module):
         elif "boundary_mask" in self.point_data.keys():
             return self.point_data["boundary_mask"]
         else:
-            raise Exception("'boundary_mask' or 'is_boundary' is not found in point_data")
+            raise KeyError(
+                "neither 'boundary_mask' nor 'is_boundary' is present in point_data")
 
     @property
     def default_element_type(self)->str:

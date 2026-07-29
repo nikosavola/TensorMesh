@@ -198,7 +198,7 @@ class TestMeshPointData:
         
         data = torch.randn(mesh.n_points + 10)  # Wrong size
         
-        with pytest.raises(AssertionError):
+        with pytest.raises(ValueError, match="first dimension"):
             mesh.register_point_data("bad_data", data)
 
 

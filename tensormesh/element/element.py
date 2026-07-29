@@ -1046,7 +1046,7 @@ class Element:
             origin_facet_coords = origin_facet_coords.permute(1, 0, 2) # [n_triangle, 3(points), 2(dim-1)]
             transf_facet_coords = cls.points[torch.tensor([x[:3] for x in facet])] # [n_triangle, 3(points), 3(dim)]
         else:
-            raise Exception(f"Invalid dim {cls.dim}")
+            raise ValueError(f"Invalid dim {cls.dim}")
         
         transf_facet_coords = transf_facet_coords.type(dtype).to(device) # [n_facet, n_vertex_per_facet, dim]   
        
@@ -1760,7 +1760,7 @@ class Triangle(Element):
                 facet[1].flip([0])
             ])
         else:
-            raise Exception(f"Invalid order {order}")
+            raise ValueError(f"Invalid order {order}")
 
     @classmethod
     @lru_cache()
@@ -1899,7 +1899,7 @@ class Quadrilateral(Element):
                 facet[1].flip([0])
             ])
         else:
-            raise Exception(f"Invalid order {order}")
+            raise ValueError(f"Invalid order {order}")
 
     @classmethod
     @lru_cache()

@@ -145,10 +145,12 @@ class Condenser(nn.Module):
                  dirichlet_mask:torch.Tensor,
                  dirichlet_value:Optional[torch.Tensor] = None):
         super().__init__()
-        assert dirichlet_mask.dtype == torch.bool, \
-            f"dirichlet_mask must be a bool tensor, got {dirichlet_mask.dtype}"
-        assert dirichlet_mask.ndim == 1, \
-            f"dirichlet_mask must be 1D, got shape {tuple(dirichlet_mask.shape)}"
+        if dirichlet_mask.dtype != torch.bool:
+            raise TypeError(
+                f"dirichlet_mask must be a bool tensor, got {dirichlet_mask.dtype}")
+        if dirichlet_mask.ndim != 1:
+            raise ValueError(
+                f"dirichlet_mask must be 1D, got shape {tuple(dirichlet_mask.shape)}")
 
         self.register_buffer("dirichlet_mask",  dirichlet_mask)
         self.register_buffer("dirichlet_value", self._normalize_value(dirichlet_value))
@@ -170,13 +172,15 @@ class Condenser(nn.Module):
         n_outer = int(mask.sum())
         if value is None:
             return torch.zeros(n_outer, device=mask.device)
-        assert value.ndim == 1, \
-            f"dirichlet_value must be 1D, got shape {tuple(value.shape)}"
+        if value.ndim != 1:
+            raise ValueError(
+                f"dirichlet_value must be 1D, got shape {tuple(value.shape)}")
         if value.shape[0] == mask.shape[0]:
             return value[mask]
-        assert value.shape[0] == n_outer, \
-            f"dirichlet_value must have length n_dof ({mask.shape[0]}) " \
-            f"or n_outer_dof ({n_outer}), got {value.shape[0]}"
+        if value.shape[0] != n_outer:
+            raise ValueError(
+                f"dirichlet_value must have length n_dof ({mask.shape[0]}) "
+                f"or n_outer_dof ({n_outer}), got {value.shape[0]}")
         return value
 
     def _compute_layout(self, matrix:SparseMatrix):
@@ -286,10 +290,23 @@ class Condenser(nn.Module):
         if self.inner_row is None:
             self._compute_layout(matrix)
 
-        assert matrix.shape[0] == self.n_dof, f"the shape of matrix must be [{self.n_dof}, {self.n_dof}], but got {matrix.shape}"
-        assert matrix.shape[1] == self.n_dof, f"the shape of matrix must be [{self.n_dof}, {self.n_dof}], but got {matrix.shape}"
-        assert matrix.has_same_layout(self.layout_signature), "the layout of the matrix is changed, please recompute the condensed matrix"
-        assert rhs.shape[0] == self.n_dof, f"the shape of rhs must be [{self.n_dof}, ...], but got {rhs.shape}"
+        if matrix.shape[0] != self.n_dof or matrix.shape[1] != self.n_dof:
+            raise ValueError(
+                f"the shape of matrix must be [{self.n_dof}, {self.n_dof}], "
+                f"but got {matrix.shape}")
+        # Not an assert: this guards against applying cached inner/outer edge
+        # masks to a *different* sparsity pattern, which silently produces a
+        # wrong linear system. Stripping it under python -O would make the
+        # failure silent rather than loud.
+        if not matrix.has_same_layout(self.layout_signature):
+            raise RuntimeError(
+                "the sparsity pattern of the matrix differs from the one this "
+                "Condenser cached; construct a new Condenser (the cached "
+                "inner/outer edge masks are position-dependent and would "
+                "select the wrong entries)")
+        if rhs.shape[0] != self.n_dof:
+            raise ValueError(
+                f"the shape of rhs must be [{self.n_dof}, ...], but got {rhs.shape}")
 
         K_inner = SparseMatrix(
             matrix.edata[self.is_inner_edge], self.inner_row, self.inner_col, self.inner_shape,
@@ -410,12 +427,14 @@ class Condenser(nn.Module):
 
         Raises
         ------
-        AssertionError
+        RuntimeError
             If ``__call__`` has not been invoked yet: the operator has no
             cached :math:`K_{io}` block to apply.
         """
-        assert self.K_ou2in is not None, \
-            "call the Condenser on a matrix first; condense_rhs reuses the cached K_io block"
+        if self.K_ou2in is None:
+            raise RuntimeError(
+                "call the Condenser on a matrix first; condense_rhs reuses the "
+                "cached K_io block")
 
         self.dirichlet_value = self.dirichlet_value.type(rhs.dtype).to(rhs.device)
         rhs = rhs.type(self.K_ou2in.edata.dtype).to(self.K_ou2in.edata.device)
@@ -445,7 +464,9 @@ class Condenser(nn.Module):
             Full-system solution of shape
             :math:`[n_{\\text{dof}}, \\ldots]`.
         """
-        assert u.shape[0] == self.n_inner_dof, f"the shape of u must be [{self.n_inner_dof}, ...], but got {u.shape}"
+        if u.shape[0] != self.n_inner_dof:
+            raise ValueError(
+                f"the shape of u must be [{self.n_inner_dof}, ...], but got {u.shape}")
         shape    = list(u.shape)
         shape[0] = self.n_dof
         u_full   = torch.zeros(shape, dtype=u.dtype, device=u.device)
@@ -486,8 +507,10 @@ class Condenser(nn.Module):
             Inner-DOF vector of shape
             :math:`[n_{\\text{inner\\_dof}}, \\ldots]`.
         """
-        assert f.shape[0] == self.dirichlet_mask.shape[0], \
-            f"the shape of f must be [{self.dirichlet_mask.shape[0]}, ...], but got {f.shape}"
+        if f.shape[0] != self.dirichlet_mask.shape[0]:
+            raise ValueError(
+                f"the shape of f must be [{self.dirichlet_mask.shape[0]}, ...], "
+                f"but got {f.shape}")
         return f[~self.dirichlet_mask]
 
     def prolong(self, f_inner:torch.Tensor)->torch.Tensor:
@@ -519,8 +542,10 @@ class Condenser(nn.Module):
             constrained slots.
         """
         n_inner = int((~self.dirichlet_mask).sum())
-        assert f_inner.shape[0] == n_inner, \
-            f"the shape of f_inner must be [{n_inner}, ...], but got {f_inner.shape}"
+        if f_inner.shape[0] != n_inner:
+            raise ValueError(
+                f"the shape of f_inner must be [{n_inner}, ...], but got "
+                f"{f_inner.shape}")
         shape    = list(f_inner.shape)
         shape[0] = self.dirichlet_mask.shape[0]
         f_full   = torch.zeros(shape, dtype=f_inner.dtype, device=f_inner.device)

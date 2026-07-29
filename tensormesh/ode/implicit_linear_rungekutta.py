@@ -64,12 +64,16 @@ class ImplicitLinearRungeKutta:
         ut = MyImplicitLinearRungeKutta(a, b).step(0, u0, dt)
     """
     def __init__(self, a, b):
-        assert a.dim() == 2, f"expected a to be 2D tensor, got {a.dim()}"
-        assert b.dim() == 1, f"expected b to be 1D tensor, got {b.dim()}"
-        assert a.shape[0] == a.shape[1], f"expected a to be square, got {a.shape}"
-        assert a.shape[0] == b.shape[0], f"expected a and b to have same shape, got {a.shape} and {b.shape}"
-        assert torch.allclose(b.sum(), torch.tensor(1.0, dtype=b.dtype)), \
-            f"expected b to sum to 1, got {b.sum()}"
+        if not (a.dim() == 2):
+            raise ValueError(f"expected a to be 2D tensor, got {a.dim()}")
+        if not (b.dim() == 1):
+            raise ValueError(f"expected b to be 1D tensor, got {b.dim()}")
+        if not (a.shape[0] == a.shape[1]):
+            raise ValueError(f"expected a to be square, got {a.shape}")
+        if not (a.shape[0] == b.shape[0]):
+            raise ValueError(f"expected a and b to have same shape, got {a.shape} and {b.shape}")
+        if not (torch.allclose(b.sum(), torch.tensor(1.0, dtype=b.dtype))):
+            raise ValueError(f"expected b to sum to 1, got {b.sum()}")
        
         self.a = a
         self.b = b
@@ -269,7 +273,8 @@ class ImplicitLinearRungeKutta:
         torch.Tensor
             State at time :math:`t_0 + \mathrm{d}t`, same shape as ``u0``.
         """
-        assert u0.dim() == 1, f"expected u0 to be 1D tensor, got {u0.dim()}"
+        if not (u0.dim() == 1):
+            raise ValueError(f"expected u0 to be 1D tensor, got {u0.dim()}")
         a = self.a.type(u0.dtype).to(u0.device)
         b = self.b.type(u0.dtype).to(u0.device)
         c = self.c.type(u0.dtype).to(u0.device)
@@ -283,22 +288,29 @@ class ImplicitLinearRungeKutta:
             Ai = self.forward_A(ts[i])
             Bi = self.forward_B(ts[i])
             Mi = self.forward_M(ts[i])
-            assert isinstance(Ai, (SparseMatrix, torch.Tensor, int, float)) , f"expected A to be SparseMatrix or torch.Tensor or float, got {type(Ai)}"
-            assert isinstance(Bi, (torch.Tensor, int, float)), f"expected B to be torch.Tensor or float, got {type(Bi)}"
-            assert isinstance(Mi, (SparseMatrix, torch.Tensor, int, float)) , f"expected M to be SparseMatrix or torch.Tensor or float, got {type(Mi)}"
+            if not (isinstance(Ai, (SparseMatrix, torch.Tensor, int, float))):
+                raise TypeError(f"expected A to be SparseMatrix or torch.Tensor or float, got {type(Ai)}")
+            if not (isinstance(Bi, (torch.Tensor, int, float))):
+                raise TypeError(f"expected B to be torch.Tensor or float, got {type(Bi)}")
+            if not (isinstance(Mi, (SparseMatrix, torch.Tensor, int, float))):
+                raise TypeError(f"expected M to be SparseMatrix or torch.Tensor or float, got {type(Mi)}")
             
             if i == 0:
                 use_sparse = isinstance(Mi, SparseMatrix) or isinstance(Ai, SparseMatrix)
                 if use_sparse:
-                    assert not (isinstance(Mi, torch.Tensor) or isinstance(Ai, torch.Tensor)), \
-                        f"stage 0 mixes SparseMatrix and dense torch.Tensor; pick one (got M={type(Mi)}, A={type(Ai)})"
+                    if not (not (isinstance(Mi, torch.Tensor) or isinstance(Ai, torch.Tensor))):
+                        raise TypeError(f"stage 0 mixes SparseMatrix and dense torch.Tensor; pick one (got M={type(Mi)}, A={type(Ai)})")
             else: # check if all the matrices are of the same type
                 if use_sparse: # if use_sparse, then all the matrices should be SparseMatrix or float
-                    assert not isinstance(Ai, torch.Tensor), f"expected A to be SparseMatrix or None, got {type(Ai)}"
-                    assert not isinstance(Mi, torch.Tensor), f"expected M to be SparseMatrix or None, got {type(Mi)}"
+                    if not (not isinstance(Ai, torch.Tensor)):
+                        raise TypeError(f"expected A to be SparseMatrix or None, got {type(Ai)}")
+                    if not (not isinstance(Mi, torch.Tensor)):
+                        raise TypeError(f"expected M to be SparseMatrix or None, got {type(Mi)}")
                 else: # if not use_sparse, then all the matrices should be torch.Tensor or float
-                    assert not isinstance(Ai, SparseMatrix), f"expected A to be torch.Tensor or None, got {type(Ai)}"
-                    assert not isinstance(Mi, SparseMatrix), f"expected M to be torch.Tensor or None, got {type(Mi)}"
+                    if not (not isinstance(Ai, SparseMatrix)):
+                        raise TypeError(f"expected A to be torch.Tensor or None, got {type(Ai)}")
+                    if not (not isinstance(Mi, SparseMatrix)):
+                        raise TypeError(f"expected M to be torch.Tensor or None, got {type(Mi)}")
             
             # convert Mi, Ai to torch.Tensor or SparseMatrix
             if isinstance(Mi, (int, float)):

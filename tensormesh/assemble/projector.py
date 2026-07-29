@@ -68,17 +68,22 @@ class ReduceProjector(Projector):
 
         if isinstance(indices, np.ndarray):
             indices   = torch.from_numpy(indices)
-        assert indices.dim() == 1, f"indices must be 1D, but got {indices.dim()}"
+        if indices.dim() != 1:
+            raise ValueError(f"indices must be 1D, but got {indices.dim()}D")
         
         if isinstance(from_shape, int):
             from_shape = (from_shape,)
         elif isinstance(from_shape, np.ndarray):
-            assert from_shape.ndim == 1, f"from_shape must be 1D, but got {from_shape.ndim}"
+            if from_shape.ndim != 1:
+                raise ValueError(
+                    f"from_shape must be 1D, but got {from_shape.ndim}D")
 
         if isinstance(to_shape, int):
             to_shape = (to_shape,)
         elif isinstance(to_shape, np.ndarray):
-            assert to_shape.ndim == 1, f"to_shape must be 1D, but got {to_shape.ndim}"
+            if to_shape.ndim != 1:
+                raise ValueError(
+                    f"to_shape must be 1D, but got {to_shape.ndim}D")
 
         self.register_buffer("indices", indices)
         self.from_shape = from_shape
@@ -105,8 +110,15 @@ class ReduceProjector(Projector):
         torch.Tensor
             Output tensor of shape ``[*to_shape, ...]``.
         """
-        assert self.device == x.device, f"the device of x must be {self.device}, but got {x.device}"
-        assert x.shape[:len(self.from_shape)] == self.from_shape, f"the shape of x must be [{self.from_shape}, ...], but got {x.shape}"
+        if self.device != x.device:
+            raise ValueError(
+                f"the device of x must be {self.device}, but got {x.device}")
+        # Not asserts: without these index_add_ below scatters with a
+        # mismatched leading shape, mis-assembling the global matrix rather
+        # than raising.
+        if tuple(x.shape[:len(self.from_shape)]) != tuple(self.from_shape):
+            raise ValueError(
+                f"the shape of x must be [{self.from_shape}, ...], but got {x.shape}")
 
         dim_shape = x.shape[len(self.from_shape):]
         x = x.reshape(self._from_size, *dim_shape)
@@ -184,19 +196,28 @@ class SparseProjector(Projector):
         if isinstance(from_shape, int):
             from_shape = (from_shape,)
         elif isinstance(from_shape, np.ndarray):
-            assert from_shape.ndim == 1, f"from_shape must be 1D, but got {from_shape.ndim}"
+            if from_shape.ndim != 1:
+                raise ValueError(
+                    f"from_shape must be 1D, but got {from_shape.ndim}D")
 
         if isinstance(to_shape, int):
             to_shape = (to_shape,)
         elif isinstance(to_shape, np.ndarray):
-            assert to_shape.ndim == 1, f"to_shape must be 1D, but got {to_shape.ndim}"
+            if to_shape.ndim != 1:
+                raise ValueError(
+                    f"to_shape must be 1D, but got {to_shape.ndim}D")
 
         if isinstance(from_, np.ndarray):
             from_ = torch.from_numpy(from_)
         if isinstance(to_, np.ndarray):
             to_   = torch.from_numpy(to_)
-        assert from_.shape == to_.shape, f"from_ and to_ must have the same shape, but got {from_.shape}, {to_.shape}"
-        assert len(from_.shape) == 1, f"from_ and to_ must be 1D, but got {from_.shape}, {to_.shape}"
+        if from_.shape != to_.shape:
+            raise ValueError(
+                f"from_ and to_ must have the same shape, but got "
+                f"{from_.shape}, {to_.shape}")
+        if len(from_.shape) != 1:
+            raise ValueError(
+                f"from_ and to_ must be 1D, but got {from_.shape}, {to_.shape}")
         # ``from_`` is a long index tensor — only use it as the dtype hint
         # if the caller didn't override. Default to ``float32`` for the
         # projection-matrix data so existing call sites keep their behaviour;
@@ -239,9 +260,15 @@ class SparseProjector(Projector):
         torch.Tensor
             Output tensor of shape ``[*to_shape, ...]``.
         """
-        assert self.dtype == x.dtype, f"the dtype of x must be {self.dtype}, but got {x.dtype}"
-        assert self.device == x.device, f"the device of x must be {self.device}, but got {x.device}"
-        assert x.shape[:len(self.from_shape)] == self.from_shape, f"the shape of x must be [{self.from_shape}, ...], but got {x.shape}"
+        if self.dtype != x.dtype:
+            raise TypeError(
+                f"the dtype of x must be {self.dtype}, but got {x.dtype}")
+        if self.device != x.device:
+            raise ValueError(
+                f"the device of x must be {self.device}, but got {x.device}")
+        if tuple(x.shape[:len(self.from_shape)]) != tuple(self.from_shape):
+            raise ValueError(
+                f"the shape of x must be [{self.from_shape}, ...], but got {x.shape}")
 
         dim_shape = x.shape[len(self.from_shape):]
         x = x.reshape(np.prod(self.from_shape), -1)

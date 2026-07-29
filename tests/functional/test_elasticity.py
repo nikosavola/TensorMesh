@@ -39,12 +39,13 @@ def test_voigt_shape_grad():
                            [2., 1., 0.]])
     assert torch.allclose(B, expected)
 
-    # Test invalid dimensions
-    with pytest.raises(AssertionError):
+    # Test invalid dimensions -- ValueError, not AssertionError, so the check
+    # survives `python -O`.
+    with pytest.raises(ValueError, match="dim 2 or 3"):
         gradu = torch.tensor([1., 2., 3., 4.])
         elasticity.voigt_shape_grad(gradu)
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="1D tensor"):
         gradu = torch.rand(2, 2)
         elasticity.voigt_shape_grad(gradu)
 
@@ -80,7 +81,7 @@ def test_voigt_voigt_stiffness():
     assert torch.allclose(C, expected)
 
     # Test invalid dimensions
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="dim 2 or 3"):
         elasticity.voigt_stiffness(E, nu, dim=4)
 
 
@@ -99,5 +100,5 @@ def test_voigt_shape_val():
     assert torch.allclose(N, expected)
 
     # Test invalid dimensions
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="dim 2 or 3"):
         elasticity.voigt_shape_val(u, dim=4)

@@ -189,9 +189,14 @@ def voigt_shape_grad(gradu:torch.Tensor)->torch.Tensor:
         2D Tensor with shape [3, 2] if d=2 or [6, 3] if d=3,
     """
 
-    assert gradu.dim() == 1, f"gradu should be a 1D tensor of shape [dim], but got shape {gradu.shape}"
+    if gradu.dim() != 1:
+        raise ValueError(
+            f"gradu should be a 1D tensor of shape [dim], but got shape "
+            f"{gradu.shape}")
     dim = gradu.shape[-1]
-    assert dim in (2, 3),f"dimension is only supported for 2, 3 for voigt shape grad, but got {dim}"
+    if dim not in (2, 3):
+        raise ValueError(
+            f"only dim 2 or 3 is supported for voigt shape grad, but got {dim}")
 
     a = gradu.diag()
     b = skew(gradu, sign=False, at_least2d=True)
@@ -260,7 +265,8 @@ def voigt_stiffness(E:Union[float,torch.Tensor],
 
     """
     # assertion
-    assert dim in (2, 3)
+    if dim not in (2, 3):
+        raise ValueError(f"only dim 2 or 3 is supported, but got {dim}")
 
     mu = E/(2.*(1. + nu))
     _lambda = E*nu/((1+nu)*(1-2*nu))
@@ -279,7 +285,7 @@ def voigt_stiffness(E:Union[float,torch.Tensor],
         C[:3, :3] = _lambda + C[:3, :3]
         C[:3, :3] = mu.repeat(3).diag() + C[:3, :3]
     else:
-        raise Exception(f"dim must be 2 or 3, but got {dim}")
+        raise ValueError(f"dim must be 2 or 3, but got {dim}")
     
     return C
     
@@ -322,7 +328,9 @@ def voigt_shape_val(u:torch.Tensor, dim:int)->torch.Tensor:
         2D Tensor of shape [d, d], where :math:`d\in \{2,3\}`
     
     """
-    assert dim in (2, 3),f"dimension is only supported for 2, 3 for voigt shape val, but got {dim}"
+    if dim not in (2, 3):
+        raise ValueError(
+            f"only dim 2 or 3 is supported for voigt shape val, but got {dim}")
 
     return u.repeat(dim).diag()
 

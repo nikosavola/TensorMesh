@@ -53,13 +53,18 @@ class ExplicitRungeKutta:
         ut = MyExplicitRungeKutta(a, b).step(0, u0, dt)
     """
     def __init__(self, a, b):
-        assert a.dim() == 2, f"expected a to be 2D tensor, got {a.dim()}"
-        assert b.dim() == 1, f"expected b to be 1D tensor, got {b.dim()}"
-        assert a.shape[0] == a.shape[1], f"expected a to be square, got {a.shape}"
-        assert a.shape[0] == b.shape[0], f"expected a and b to have same shape, got {a.shape} and {b.shape}"
-        assert torch.allclose(b.sum(), torch.tensor(1.0, dtype=b.dtype)), \
-            f"expected b to sum to 1, got {b.sum()}"
-        assert torch.allclose(a.tril(), a), f"expected a to be lower triangular, got {a}"
+        if not (a.dim() == 2):
+            raise ValueError(f"expected a to be 2D tensor, got {a.dim()}")
+        if not (b.dim() == 1):
+            raise ValueError(f"expected b to be 1D tensor, got {b.dim()}")
+        if not (a.shape[0] == a.shape[1]):
+            raise ValueError(f"expected a to be square, got {a.shape}")
+        if not (a.shape[0] == b.shape[0]):
+            raise ValueError(f"expected a and b to have same shape, got {a.shape} and {b.shape}")
+        if not (torch.allclose(b.sum(), torch.tensor(1.0, dtype=b.dtype))):
+            raise ValueError(f"expected b to sum to 1, got {b.sum()}")
+        if not (torch.allclose(a.tril(), a)):
+            raise ValueError(f"expected a to be lower triangular, got {a}")
         
         self.a = a
         self.b = b
@@ -122,7 +127,8 @@ class ExplicitRungeKutta:
         torch.Tensor
             State at time :math:`t_0 + \mathrm{d}t`, same shape as ``u0``.
         """
-        assert u0.dim() == 1, f"expected u0 to be 1D tensor, got {u0.dim()}"
+        if not (u0.dim() == 1):
+            raise ValueError(f"expected u0 to be 1D tensor, got {u0.dim()}")
         a = self.a.type(u0.dtype).to(u0.device)
         b = self.b.type(u0.dtype).to(u0.device)
         c = self.c.type(u0.dtype).to(u0.device)

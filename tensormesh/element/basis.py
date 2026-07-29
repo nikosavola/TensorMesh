@@ -228,7 +228,7 @@ def tri_linspace(tri:torch.Tensor,
         x = x[i + j < n_points]
         
     else:
-        raise Exception(f"tri should have 2 or 3 dimensions, but got {tri.dim()}")
+        raise ValueError(f"tri should have 2 or 3 dimensions, but got {tri.dim()}")
 
     return x
 

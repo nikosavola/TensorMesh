@@ -66,10 +66,13 @@ def build_edges(
     """
     flat: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
     for element_type, (row_conn, col_conn) in conn_pairs.items():
-        assert row_conn.shape[0] == col_conn.shape[0], (
-            f"row/col connectivity of '{element_type}' disagree on n_element: "
-            f"{row_conn.shape[0]} vs {col_conn.shape[0]}"
-        )
+        if not (row_conn.shape[0] == col_conn.shape[0]):
+            raise ValueError(
+                (
+                f"row/col connectivity of '{element_type}' disagree on n_element: "
+                f"{row_conn.shape[0]} vs {col_conn.shape[0]}"
+                )
+            )
         n_row_basis, n_col_basis = row_conn.shape[1], col_conn.shape[1]
         elem_u = row_conn[:, :, None].expand(-1, -1, n_col_basis).reshape(-1)
         elem_v = col_conn[:, None, :].expand(-1, n_row_basis, -1).reshape(-1)
@@ -151,10 +154,13 @@ def _classify_reference_nodes(elem_cls, order: int):
             t = float(torch.dot(x - va, tv) / torch.dot(tv, tv))
             if 1e-8 < t < 1 - 1e-8 and (va + t * tv - x).norm() < 1e-8:
                 j = round(t * order)
-                assert abs(t * order - j) < 1e-6 and 1 <= j <= order - 1, (
-                    f"{elem_cls.__name__} order-{order} edge node at t={t} does "
-                    f"not sit on the uniform lattice"
-                )
+                if not (abs(t * order - j) < 1e-6 and 1 <= j <= order - 1):
+                    raise ValueError(
+                        (
+                        f"{elem_cls.__name__} order-{order} edge node at t={t} does "
+                        f"not sit on the uniform lattice"
+                        )
+                    )
                 hit = ("edge", local_edge, j)
                 break
         if hit is not None:

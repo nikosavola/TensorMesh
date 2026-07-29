@@ -219,7 +219,8 @@ def draw_mesh_2d_static(points:torch.Tensor|np.ndarray,
                     img.set_clim(umin, umax)
                     cb.update_normal(img)
     else:
-        raise Exception(f"{type(point_values)} is not supported for draw_mesh_2d_static")
+        raise TypeError(
+            f"{type(point_values)} is not supported for draw_mesh_2d_static")
     
     fig.savefig(filename)
 

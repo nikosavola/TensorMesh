@@ -185,7 +185,7 @@ class ElementAssembler(nn.Module):
         # content of the bilinear form enters through ``point_data`` /
         # ``element_data`` coefficients, not through the mesh itself.
         if not (dtype.is_floating_point or dtype.is_complex):
-            raise Exception(
+            raise TypeError(
                 f"the dtype {dtype} is not supported "
                 f"(must be floating-point or complex)"
             )
@@ -201,20 +201,29 @@ class ElementAssembler(nn.Module):
             jxw = jxw.to(batch_integral.dtype)
         if use_element_parallel:
             error_msg = f"the shape returned by forward function is {[*batch_integral.shape]} which is not supported, should either be [{n_element}, batch_size, {n_basis},{n_basis}] or [{n_element}, batch_size,{n_basis},{n_basis}, dof_per_point, dof_per_point]"
-            assert batch_integral.dim() == 4 or batch_integral.dim() == 6, error_msg
-            assert batch_integral.shape[0] == n_element, error_msg
-            assert batch_integral.shape[2] == n_basis, error_msg
-            assert batch_integral.shape[3] == n_basis, error_msg
+            if not (batch_integral.dim() == 4 or batch_integral.dim() == 6):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[0] == n_element):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[2] == n_basis):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[3] == n_basis):
+                raise ValueError(error_msg)
             if batch_integral.dim() == 6:
-                assert batch_integral.shape[-1] == batch_integral.shape[-2], error_msg
+                if not (batch_integral.shape[-1] == batch_integral.shape[-2]):
+                    raise ValueError(error_msg)
             batch_integral = torch.einsum("eqij...,eq->eij...", batch_integral, jxw)
         else:
             error_msg = f"the shape returned by forward function is {[*batch_integral.shape]} which is not supported, should either be [batch_size, {n_basis},{n_basis}] or [batch_size,{n_basis},{n_basis}, dof_per_point, dof_per_point]"
-            assert batch_integral.dim() == 3 or batch_integral.dim() == 5, error_msg
-            assert batch_integral.shape[1] == n_basis, error_msg
-            assert batch_integral.shape[2] == n_basis, error_msg
+            if not (batch_integral.dim() == 3 or batch_integral.dim() == 5):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[1] == n_basis):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[2] == n_basis):
+                raise ValueError(error_msg)
             if batch_integral.dim() == 5:
-                assert batch_integral.shape[-1] == batch_integral.shape[-2], error_msg
+                if not (batch_integral.shape[-1] == batch_integral.shape[-2]):
+                    raise ValueError(error_msg)
             batch_integral = torch.einsum("qij...,eq->eij...", batch_integral, jxw)
 
         return batch_integral
@@ -237,7 +246,9 @@ class ElementAssembler(nn.Module):
         elif integral.dim() ==  3:
             return SparseMatrix.from_block_coo(integral, self.edges[0], self.edges[1], shape=(self.n_points, self.n_points))
         else:
-            raise Exception(f"the shape of integral is supposed to be  1D or 3D, but got {integral.shape}")
+            raise ValueError(
+                f"the shape of integral is supposed to be 1D or 3D, but got "
+                f"{integral.shape}")
 
     def __call__(self, points:Optional[torch.Tensor] = None, 
                        func:Optional[Callable] = None,
@@ -278,7 +289,8 @@ class ElementAssembler(nn.Module):
             with :math:`H` degrees of freedom per node (inferred from the
             rank of the ``forward`` return).
         """
-        assert isinstance(point_data, dict) or point_data is None, f"point_data should be a dict, but got {type(point_data)}. Please pass  in extra parameter using key-value pairs"
+        if not (isinstance(point_data, dict) or point_data is None):
+            raise TypeError(f"point_data should be a dict, but got {type(point_data)}. Please pass  in extra parameter using key-value pairs")
         # make sure point data is Dict[str, torch.Tensor]
         if point_data is None:
             point_data = {}
@@ -293,7 +305,8 @@ class ElementAssembler(nn.Module):
                 element_data = {key:{element_type:value} for key, value in element_data.items()} # type:ignore
                 for  key in element_data:
                     for element_type in self.element_types:
-                        assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0], f"the shape of {key} should be [{self.elements[element_type].shape[0]}, ...], but got {element_data[key][element_type].shape[0]}"
+                        if not (element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]):
+                            raise ValueError(f"the shape of {key} should be [{self.elements[element_type].shape[0]}, ...], but got {element_data[key][element_type].shape[0]}")
             else:
                 for key, value in element_data.items():
                     for element_type in self.element_types:
@@ -311,7 +324,8 @@ class ElementAssembler(nn.Module):
             points = next(iter(self.transformation.values())).points # type: ignore
         else:
             for element_type in self.element_types:
-                assert points.shape[1] == self.transformation[element_type].dim, f"the dimension of points should be {self.transformation[element_type].dimension}, but got {points.shape[1]}"
+                if not (points.shape[1] == self.transformation[element_type].dim):
+                    raise ValueError(f"the dimension of points should be {self.transformation[element_type].dim}, but got {points.shape[1]}")
                 self.transformation[element_type].update_points(points) # type: ignore
         
 
@@ -320,7 +334,8 @@ class ElementAssembler(nn.Module):
         self = self.type(points.dtype).to(points.device) # type:ignore
 
         for key, value in point_data.items():
-            assert value.shape[0] == points.shape[0], f"the shape of {key} should be [n_point, ...], but got {value.shape}"
+            if not (value.shape[0] == points.shape[0]):
+                raise ValueError(f"the shape of {key} should be [n_point, ...], but got {value.shape}")
         
         # parse signature
 
@@ -555,7 +570,8 @@ class ElementAssembler(nn.Module):
             F_int = u.grad
             
         """
-        assert isinstance(point_data, dict) or point_data is None, f"point_data should be a dict"
+        if not (isinstance(point_data, dict) or point_data is None):
+            raise TypeError(f"point_data should be a dict")
         if point_data is None: point_data = {}
         if element_data is None: element_data = {element_type:{} for element_type in self.element_types}
         else:
@@ -777,7 +793,8 @@ class ElementAssembler(nn.Module):
         ElementAssembler
             A new assembler sharing the same mesh.
         """
-        assert isinstance(obj, ElementAssembler), f"obj must be an instance of ElementAssembler, but got {type(obj)}"
+        if not (isinstance(obj, ElementAssembler)):
+            raise TypeError(f"obj must be an instance of ElementAssembler, but got {type(obj)}")
         return cls(
                    obj.projector, 
                    obj.transformation,

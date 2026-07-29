@@ -1041,7 +1041,7 @@ class Polynomials(nn.Module):
         elif _coef.dim() > 1:
             return Polynomials(_exp, _coef)
         else:
-            raise Exception(f"Invalid input shape {indices}")
+            raise ValueError(f"Invalid input shape {indices}")
         
     def __str__(self, max_show_item=2):
 
@@ -1220,7 +1220,9 @@ class Polynomials(nn.Module):
             x    = torch.pow(x[..., None], self._exp)  # [n_poly1, ..., n_vars, n_terms]
             x    = torch.prod(x, dim=-2) # [n_poly1, ..., n_terms]
         else:
-            raise Exception(f"Should be shape of [n_batch, {self.shape}, {self.n_vars}] or [{self.shape}, {self.n_vars}], but got Invalid input shape {x.shape}")
+            raise ValueError(
+                f"expected shape [n_batch, {self.shape}, {self.n_vars}] or "
+                f"[{self.shape}, {self.n_vars}], but got {x.shape}")
         return x
     
     def apply_coefficient(self,  x:torch.Tensor)->torch.Tensor:
@@ -1436,7 +1438,9 @@ class Polynomials(nn.Module):
             x = x[:, None, :].repeat(1, math.prod(self.n_polys), 1)
             x = x.reshape(n_batch, *self.n_polys, self.n_vars)
         else:
-            raise Exception(f"Should be shape of [n_batch, {self.n_vars}] or [{self.n_vars}], but got Invalid input shape {x.shape}")
+            raise ValueError(
+                f"expected shape [n_batch, {self.n_vars}] or [{self.n_vars}], "
+                f"but got {x.shape}")
            
         return self.get_exp_terms(x)
 

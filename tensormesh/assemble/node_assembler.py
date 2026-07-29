@@ -139,14 +139,19 @@ class NodeAssembler(nn.Module):
     def _integrate(self, batch_integral, jxw, n_element, n_basis, use_element_parallel):
         if not use_element_parallel:
             error_msg = f"the shape returned by forward function is {batch_integral.shape} which is not supported, should either be [batch_size,{n_basis}] or [batch_size,{n_basis}, dof_per_point]"
-            assert batch_integral.dim() == 2 or batch_integral.dim() == 3, error_msg
-            assert batch_integral.shape[1] == n_basis, error_msg
+            if not (batch_integral.dim() == 2 or batch_integral.dim() == 3):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[1] == n_basis):
+                raise ValueError(error_msg)
             batch_integral = torch.einsum("qi...,eq->ei...", batch_integral, jxw) # [n_element, n_basis, ...]
         else:
             error_msg = f"the shape returned by forward function is {batch_integral.shape} which is not supported, should either be [{n_element},batch_size,{n_basis}] or [{n_element},batch_size,{n_basis}, dof_per_point]"
-            assert batch_integral.dim() == 3 or batch_integral.dim() == 4, error_msg
-            assert batch_integral.shape[0] == n_element, error_msg
-            assert batch_integral.shape[2] == n_basis, error_msg
+            if not (batch_integral.dim() == 3 or batch_integral.dim() == 4):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[0] == n_element):
+                raise ValueError(error_msg)
+            if not (batch_integral.shape[2] == n_basis):
+                raise ValueError(error_msg)
             batch_integral = torch.einsum("eqb...,eq->eb...", batch_integral, jxw) # [n_element, n_basis, ...]
         return batch_integral
     
@@ -167,7 +172,7 @@ class NodeAssembler(nn.Module):
         elif dtype == torch.float32:
             self.float()
         else:
-            raise Exception(f"the dtype {dtype} is not supported")
+            raise TypeError(f"the dtype {dtype} is not supported")
         return self
     
     def _build_compiled_call(self, 
@@ -281,7 +286,8 @@ class NodeAssembler(nn.Module):
             points = next(iter(self.transformation.values())).points # type:ignore [n_point, n_dim]
         else:
             for element_type in self.element_types:
-                assert points.shape[1] == self.transformation[element_type].dim, f"the dimension of the points should be {self.transformation[element_type].dimension}, but got {points.shape[1]}"
+                if not (points.shape[1] == self.transformation[element_type].dim):
+                    raise ValueError(f"the dimension of the points should be {self.transformation[element_type].dim}, but got {points.shape[1]}")
                 trans:Transformation   = self.transformation[element_type] # type:ignore
                 trans.update_points(points) # type:ignore
 
@@ -290,7 +296,8 @@ class NodeAssembler(nn.Module):
         self = self.type(points.dtype).to(points.device) # type:ignore
 
         for key, value in point_data.items():
-            assert value.shape[0] == points.shape[0], f"the shape of {key} should be [n_point, ...], but got {value.shape}"
+            if not (value.shape[0] == points.shape[0]):
+                raise ValueError(f"the shape of {key} should be [n_point, ...], but got {value.shape}")
  
         # Use fast path if enabled (bypasses vmap, uses direct broadcast)
         if self._compile and len(self.element_types) == 1 and func is None:
@@ -605,7 +612,8 @@ class NodeAssembler(nn.Module):
             A new assembler sharing the same mesh.
         """
         err_msg = f"the object {obj} should inheritate from NodeAssembler"
-        assert isinstance(obj, NodeAssembler), err_msg
+        if not (isinstance(obj, NodeAssembler)):
+            raise TypeError(err_msg)
         return cls(
                 obj.projector, 
                 obj.transformation,
