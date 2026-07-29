@@ -1,17 +1,48 @@
 """
 Distributed assembly for multi-GPU FEM computation.
 
-Provides functions to assemble element matrices and node vectors in parallel
-across multiple GPUs, then combine results for distributed solving via torch-sla.
+Two independent paths live here, and it matters which one you are on:
 
-Strategy:
+**Per-rank (the scaling path).** ``distributed_element_assemble_per_rank`` /
+``distributed_node_assemble_per_rank``: every rank assembles only its own
+submesh and the triples are routed by row owner through ``all_to_all_single``.
+Total compute is single-process compute divided across ranks, and no rank ever
+holds the global COO. This is what to use under ``torchrun``.
+
+**Threaded (the convenience path).** ``_element_assemble_all`` /
+``_node_assemble_all``: one process drives every submesh, with a thread per
+device:
+
   Phase 1 (sequential): create assemblers + pre-warm all lazy properties
            (CUDA lazy init and Transformation caching are NOT thread-safe)
-  Phase 2 (parallel threads): run asm() on each device concurrently
-           (pure computation, all lazy state already cached)
+  Phase 2 (threads): run asm() on each device concurrently
   Phase 3 (sequential): collect results and merge COO
+
+Phase 2 is **not** GIL-free. Assembly is Python-level dispatch --
+``inspect.signature`` parsing, the ``vmap`` wrappers, the per-argument
+``einsum`` construction, the loop over element types -- all of which holds the
+GIL. Measured on CPU with ``benchmarks/distributed_assembly.py`` (5832 P1
+triangles), the threaded path is *slower* than assembling the submeshes one after
+another in the main thread:
+
+    parts    threaded  sequential   speedup   ideal
+        2      0.023s      0.014s     0.62x      2x
+        4      0.028s      0.021s     0.73x      4x
+
+i.e. the threads cost ~30% in overhead and buy nothing. On CUDA they do overlap,
+to the extent that kernel launches are asynchronous; each worker runs on its own
+stream and stages its device-to-host copies through pinned memory, so one
+worker's transfers no longer serialise against another's kernels. That overlap
+is the only reason the threading is here.
+
+Phase 3 also materialises the **whole global COO on the host** and
+``torch.cat``s it, so peak host memory is the full global ``nnz`` -- the thing
+distribution is supposed to avoid. Treat this path as a single-process
+multi-device convenience (and the vehicle for the CPU tests), not as the way to
+scale; use the per-rank path for that.
 """
 
+import contextlib
 import threading
 import torch
 from typing import Type, Optional, Dict, List, Tuple
@@ -32,26 +63,60 @@ import torch.distributed as dist
 
 # ─── True distributed assembly: each rank assembles ONLY its submesh ──
 
+def _to_host(tensor: torch.Tensor) -> torch.Tensor:
+    """Copy a tensor to the host, asynchronously when it is worth it.
+
+    A plain ``.cpu()`` on a CUDA tensor is a blocking copy on the current
+    stream, so in the threaded path each worker's three transfers serialised
+    against every other worker's kernels. Staging through pinned memory with
+    ``non_blocking=True`` lets the copy overlap; the caller synchronises its own
+    stream before reading the result.
+    """
+    if tensor.device.type != "cuda":
+        return tensor.cpu()
+    host = torch.empty(tensor.shape, dtype=tensor.dtype,
+                       device="cpu", pin_memory=True)
+    host.copy_(tensor, non_blocking=True)
+    return host
+
+
 def _compute_partition_ids(dmesh: "DistributedMesh") -> torch.Tensor:
     """Deterministic mapping global_node_id -> owning rank (lowest rank wins).
 
-    For each rank ``r`` (lowest first), claim all nodes in submesh ``r``'s
-    ``orig_nid`` that aren't yet claimed. Identical on every rank (no
-    communication needed).
+    Every node in submesh ``r``'s ``orig_nid`` is a candidate owner ``r``; a node
+    shared by several submeshes goes to the lowest of them. Identical on every
+    rank (no communication needed).
+
+    Implemented as one ``scatter_reduce(amin)`` over the concatenated
+    ``orig_nid`` arrays rather than a Python loop over ranks, each iteration of
+    which did two host-side fancy-index passes over an ``N_global``-sized tensor.
     """
     N_global = dmesh.n_global_points
     world = dmesh.num_partitions
-    partition_ids = torch.full((N_global,), world, dtype=torch.long)
+
+    ids, owners = [], []
     for r in range(world):
         sub = dmesh.submeshes[r]
         if sub is None:
             continue
-        orig = sub.point_data['orig_nid'].cpu()
-        cur = partition_ids[orig]
-        unset = cur > r
-        partition_ids[orig[unset]] = r
-    assert (partition_ids < world).all(), \
-        f"some nodes unassigned to any rank"
+        orig = sub.point_data['orig_nid'].cpu().reshape(-1).long()
+        ids.append(orig)
+        owners.append(torch.full_like(orig, r))
+
+    partition_ids = torch.full((N_global,), world, dtype=torch.long)
+    if ids:
+        partition_ids.scatter_reduce_(
+            0, torch.cat(ids), torch.cat(owners), reduce="amin")
+
+    unassigned = (partition_ids >= world).nonzero().reshape(-1)
+    if unassigned.numel():
+        # Was a bare `assert`, which python -O strips -- and an unowned node
+        # silently routes its matrix rows to rank `world`, which does not exist.
+        raise RuntimeError(
+            f"{unassigned.numel()} of {N_global} global nodes are not covered by "
+            f"any submesh (first few: {unassigned[:8].tolist()}); the "
+            f"DistributedMesh partition is incomplete"
+        )
     return partition_ids
 
 
@@ -391,12 +456,25 @@ def _element_assemble_all(
             device = asm.device
             if device.type == 'cuda':
                 torch.cuda.set_device(device)
+                # A private stream per worker, so this submesh's kernels and its
+                # device-to-host copies do not serialise against the other
+                # workers' work on the default stream.
+                stream_ctx = torch.cuda.stream(torch.cuda.Stream(device=device))
+            else:
+                stream_ctx = contextlib.nullcontext()
 
-            K_local: SparseMatrix = asm(**call_kwargs)
+            with stream_ctx:
+                K_local: SparseMatrix = asm(**call_kwargs)
+                row_host = _to_host(K_local.row)
+                col_host = _to_host(K_local.col)
+                values = _to_host(K_local.edata)
+                if device.type == 'cuda':
+                    # The async copies above must land before the host reads
+                    # them below.
+                    torch.cuda.current_stream(device).synchronize()
 
-            global_row = orig_nid[K_local.row.cpu()]
-            global_col = orig_nid[K_local.col.cpu()]
-            values = K_local.edata.cpu()
+            global_row = orig_nid[row_host]
+            global_col = orig_nid[col_host]
             results[i] = (values, global_row, global_col)
         except Exception as e:
             errors.append((i, e))
@@ -502,7 +580,15 @@ def _node_assemble_all(
             device = asm.device
             if device.type == 'cuda':
                 torch.cuda.set_device(device)
-            node_results[i] = asm(**lkw).cpu()
+                stream_ctx = torch.cuda.stream(torch.cuda.Stream(device=device))
+            else:
+                stream_ctx = contextlib.nullcontext()
+
+            with stream_ctx:
+                local = _to_host(asm(**lkw))
+                if device.type == 'cuda':
+                    torch.cuda.current_stream(device).synchronize()
+            node_results[i] = local
         except Exception as e:
             errors.append((i, e))
 
