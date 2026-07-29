@@ -3,6 +3,8 @@ import torch
 import numpy as np
 import meshio
 import os
+import tempfile
+import warnings
 from functools import lru_cache
 from typing import Sequence, Union, TypeVar,Generic
 from scipy.sparse import coo_matrix, csr_matrix, csc_matrix, dia_matrix, dok_matrix, lil_matrix, issparse
@@ -97,13 +99,23 @@ def grid(dim:int, min_vals:Sequence[float], max_vals:Sequence[float], density:in
         return np.column_stack((X.flatten(), Y.flatten(), Z.flatten()))
 
 def setup_headless():
-    """Start xvfb for headless rendering if needed."""
+    """Start xvfb for headless rendering if needed.
+
+    A failure here is not fatal — rendering may still work on a machine with a
+    real display — but swallowing it silently meant the real cause surfaced much
+    later as an unrelated render error, so it is reported as a warning.
+    """
     if not HAS_PYVISTA:
         raise ImportError(_PYVISTA_INSTALL_HINT)
     try:
         pv.start_xvfb()
-    except Exception:
-        pass
+    except Exception as exc:
+        warnings.warn(
+            f"pyvista.start_xvfb() failed ({type(exc).__name__}: {exc}). "
+            f"Headless rendering may not work; install xvfb, or ignore this if "
+            f"a display is available.",
+            UserWarning, stacklevel=2,
+        )
 
 def mesh_to_pyvista(mesh, point_data=None, cell_data=None, linearize=False):
     """
@@ -201,17 +213,17 @@ def mesh_to_pyvista(mesh, point_data=None, cell_data=None, linearize=False):
         m_io.cells = new_cells
 
     # 4. Save and Read
-    tmp_filename = f".tmp_mesh_{os.getpid()}_{np.random.randint(0, 10000)}.vtu"
-    
-    try:
-        m_io.write(tmp_filename)
-        pv_mesh = pv.read(tmp_filename)
-    except Exception as e:
-        if os.path.exists(tmp_filename):
-            os.remove(tmp_filename)
-        raise e
-        
-    if os.path.exists(tmp_filename):
-        os.remove(tmp_filename)
-            
+    # A private temporary directory, not the process's CWD: the old scratch
+    # name was built from os.getpid() plus np.random.randint(0, 10000), which
+    # (a) failed outright when the CWD was read-only, (b) left .tmp_mesh_*.vtu
+    # behind if the process died between write and remove, (c) collided within
+    # 10k draws, and (d) advanced the *global* NumPy RNG, so merely drawing a
+    # plot perturbed the random stream of a seeded training run.
+    with tempfile.TemporaryDirectory(prefix="tensormesh-pv-") as tmpdir:
+        path = os.path.join(tmpdir, "mesh.vtu")
+        m_io.write(path)
+        # copy() before the directory is reclaimed -- PyVista readers can keep
+        # the file handle open and populate arrays lazily.
+        pv_mesh = pv.read(path).copy()
+
     return pv_mesh
