@@ -95,10 +95,25 @@ class Transformation(nn.Module):
     :no-index:
     """
 
-    def __init__(self, 
+    #: Buffers derived from ``points``. Every one of these must be dropped when
+    #: the geometry changes, otherwise an assembly after ``update_points`` would
+    #: silently integrate on the previous configuration (and lose the autograd
+    #: connection to the new ``points``). Reference-element quantities
+    #: (``_quadrature_*``, ``_shape_val``, ``_facet_shape_val*``) are geometry
+    #: *independent* and are deliberately absent from this list.
+    _GEOMETRY_BUFFERS = (
+        "_shape_grad", "_jacobian", "_jxw",
+        "_facet_shape_grad", "_facet_shape_grad_tri", "_facet_shape_grad_quad",
+        "_facet_cell_jacobian", "_facet_cell_jacobian_tri", "_facet_cell_jacobian_quad",
+        "_facet_jacobian", "_facet_jacobian_tri", "_facet_jacobian_quad",
+        "_nanson_scale", "_nanson_scale_tri", "_nanson_scale_quad",
+        "_jxf", "_jxf_tri", "_jxf_quad",
+    )
+
+    def __init__(self,
                  points:torch.Tensor,
                  elements:torch.Tensor,
-                 element_type:str, 
+                 element_type:str,
                  quadrature_order:int=2):
         """
         Initialize transformation.
@@ -139,7 +154,26 @@ class Transformation(nn.Module):
 
         Use this after deforming the mesh — e.g. in a moving-mesh or
         topology-optimization loop — when the connectivity does not change
-        but the geometry does.
+        but the geometry does. Every buffer derived from the geometry
+        (:attr:`jacobian`, :attr:`shape_grad`, :attr:`JxW` and the facet
+        analogues) is dropped so the next access recomputes it from the new
+        coordinates; the reference-element caches (quadrature, ``shape_val``)
+        are geometry-independent and are kept.
+
+        Passing the tensor that is already cached is a no-op, so the common
+        ``assembler(mesh.points)`` call does not throw away the cache. "Already
+        cached" means *same object and same* :attr:`torch.Tensor._version`, so an
+        in-place update (``points.add_(du)``, or anything ``torch.optim`` does
+        under ``no_grad``) is detected and invalidates correctly.
+
+        .. warning::
+
+            Writes through ``points.data`` are the one exception: they mutate the
+            storage without bumping the version counter, so the cache cannot see
+            them (neither can autograd — that is why ``.data`` is discouraged in
+            general). Deform the mesh either by building a new tensor
+            (``points = reference + displacement``, the usual pattern) or with an
+            ordinary in-place op under ``torch.no_grad()``.
 
         Examples
         --------
@@ -155,10 +189,58 @@ class Transformation(nn.Module):
             :math:`N_p` is the number of points and :math:`D` the spatial
             dimension.
         """
-        dtype, device            = points.dtype, points.device
+        if (self._buffers.get("points", None) is points
+                and getattr(self, "_points_version", None) == points._version):
+            return
         self.register_buffer("points", points)
-        self.n_points            = points.shape[0] 
-        # self.element_coords      = self.points[self.elements]
+        self.n_points            = points.shape[0]
+        self._invalidate_geometry()
+
+    def _invalidate_geometry(self):
+        """Drop every buffer derived from ``points`` and re-stamp the version.
+
+        Reference-element caches survive: they depend on the element type,
+        basis order and quadrature order only, none of which can change on a
+        live ``Transformation``.
+        """
+        for name in self._GEOMETRY_BUFFERS:
+            self._buffers.pop(name, None)
+        self._points_version = self.points._version
+
+    def _sync_geometry(self):
+        """Drop the geometry cache if ``points`` was mutated **in place**.
+
+        Identity is not enough to decide that a cache is still valid: an
+        in-place write (``points += du``, or the perturbation
+        :func:`torch.autograd.gradcheck` performs) keeps the same tensor object
+        while changing its contents. Autograd's version counter is exactly the
+        signal for that, and reading it costs nothing.
+
+        Called at the head of every geometry-derived accessor so the cache stays
+        honest even when the caller never goes through :meth:`update_points`
+        (e.g. ``assembler()`` with no ``points`` argument).
+        """
+        if getattr(self, "_points_version", None) != self.points._version:
+            self._invalidate_geometry()
+
+    def _normalize_batch(self, start:int, batch:int, total:int):
+        """Resolve a ``(start, batch)`` pair against ``total``.
+
+        ``batch == -1`` (or ``None``) means "everything from ``start``";
+        negative ``start`` counts from the end. Returns ``(start, stop)``
+        suitable for slicing.
+        """
+        if start < 0:
+            start += total
+        if not (0 <= start < total) and total > 0:
+            raise ValueError(
+                f"batch start {start} is out of range for {total} entries"
+            )
+        if batch in (-1, None):
+            return start, total
+        if batch < 0:
+            raise ValueError(f"batch size must be -1 or positive, got {batch}")
+        return start, min(start + batch, total)
 
 
     @property
@@ -375,6 +457,7 @@ class Transformation(nn.Module):
             * :math:`N_b` = number of basis functions
             * :math:`D` = spatial dimension
         """
+        self._sync_geometry()
         if "_shape_grad" not in self._buffers: # type: ignore
             _, q = self.quadrature
             shape_grad, jacobian = self.element.eval_shape_grad(
@@ -415,6 +498,7 @@ class Transformation(nn.Module):
             * :math:`N_q` = number of quadrature points 
             * :math:`D` = spatial dimension
         """
+        self._sync_geometry()
         if "_jacobian" not in self._buffers: # type: ignore
             self.shape_grad
         return self._jacobian # type:ignore [n_element, n_quadrature, dim, dim]
@@ -669,6 +753,7 @@ class Transformation(nn.Module):
                 * :math:`N_b` = number of basis functions
                 * :math:`D` = spatial dimension
         """
+        self._sync_geometry()
         if self.element.is_mix_facet:
 
             if "_facet_shape_grad_tri" not in self._buffers: # type: ignore
@@ -766,6 +851,7 @@ class Transformation(nn.Module):
                 * :math:`N_{qq}` = quadrature points per quadrilateral facet
                 * :math:`D` = spatial dimension
         """
+        self._sync_geometry()
 
         if self.element.is_mix_facet:
 
@@ -846,6 +932,7 @@ class Transformation(nn.Module):
         Wikiversity, *Continuum mechanics — Volume change and area change*:
         https://en.wikiversity.org/wiki/Continuum_mechanics/Volume_change_and_area_change
         """
+        self._sync_geometry()
       
        
         if self.element.is_mix_facet:
@@ -977,6 +1064,7 @@ class Transformation(nn.Module):
             * :math:`N_e` = number of elements
             * :math:`N_q` = number of quadrature points
         """
+        self._sync_geometry()
         if "_jxw" not in self._buffers: # type: ignore
             w, _       = self.quadrature
             jxw        = torch.einsum('q,eq->eq', w, self.detJ.abs())
@@ -1095,6 +1183,7 @@ class Transformation(nn.Module):
                 * :math:`N_{qf}` = number of quadrilateral facets
                 * :math:`N_{qq}` = number of quadrature points per quadrilateral facet
         """
+        self._sync_geometry()
         if self.element.is_mix_facet:
             if "_jxf_tri" not in self._buffers: # type: ignore
                 tri_w, tri_q, quad_w, quad_q = self.facet_quadrature # type:ignore
@@ -1231,7 +1320,8 @@ class Transformation(nn.Module):
             * :math:`N_b` = batch size
             * :math:`N_s` = shape functions per element
         """
-        return self.shape_val[start:start+batch] #  [batch, n_basis]
+        lo, hi = self._normalize_batch(start, batch, self.n_quadrature)
+        return self.shape_val[lo:hi] #  [batch, n_basis]
 
     def batch_shape_grad_jxw(self, 
                             element_start:int = 0,
@@ -1281,14 +1371,26 @@ class Transformation(nn.Module):
             * :math:`N_s` = shape functions per element
             * :math:`D` = spatial dimension
         """
-        if "_shape_grad" not in self._buffers or "_jxw" not in self._buffers: # type: ignore
+        q_lo, q_hi = self._normalize_batch(
+            quadrature_start, quadrature_batch, self.n_quadrature)
+        e_lo, e_hi = self._normalize_batch(
+            element_start, element_batch, self.n_elements)
+
+        if (e_lo, e_hi) != (0, self.n_elements):
+            # A genuine *element* sub-range: compute on the fly rather than
+            # materializing (and caching) the full [n_element, ...] tensors,
+            # which is the whole point of element batching.
             w, q = self.batch_quadrature(quadrature_start, quadrature_batch)
             e    = self.batch_elements_coords(element_start, element_batch)
             shape_grad, jacobian = self.element.eval_shape_grad(
                 e, q, self.basis_order, self.quadrature_order)
             jxw  = torch.einsum('q,eq->eq', w, torch.linalg.det(jacobian).abs())
-            return shape_grad, jxw # [n_element, n_batch, n_basis, dim], [n_element, n_batch, dim, dim]
-        else:
-            return (self.shape_grad[:, quadrature_start:quadrature_start+quadrature_batch], 
-                    self.JxW[:, quadrature_start:quadrature_start+quadrature_batch]) #type:ignore [n_element, n_batch, n_basis, dim], [n_element, n_batch, dim, dim]
-        
+            return shape_grad, jxw # [n_element, n_batch, n_basis, dim], [n_element, n_batch]
+
+        # All elements: go through the cached properties so a repeated
+        # assembly on an unchanged mesh evaluates the geometry once instead of
+        # once per call. ``update_points`` drops these buffers, so the cache
+        # can never outlive the coordinates it was built from.
+        return (self.shape_grad[:, q_lo:q_hi],
+                self.JxW[:, q_lo:q_hi]) #type:ignore [n_element, n_batch, n_basis, dim], [n_element, n_batch]
+
