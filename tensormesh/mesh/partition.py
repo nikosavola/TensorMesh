@@ -1,3 +1,4 @@
+import warnings
 import torch
 import numpy as np
 import meshio
@@ -90,6 +91,37 @@ def _compute_element_centroids(mesh) -> Tuple[torch.Tensor, List[str], List[int]
     centroids = torch.cat(centroid_list, dim=0)  # [total_elements, dim]
     return centroids, target_types, cell_counts
 
+def _validate_fiedler(vals: torch.Tensor, vecs: torch.Tensor):
+    """Pick the Fiedler vector out of an eigensolve, or say why we cannot.
+
+    ``vecs[:, 1]`` is only the Fiedler vector if the eigenpairs really are the
+    two smallest *in ascending order*. ``torch.linalg.eigh`` guarantees that;
+    :func:`torch.lobpcg` on a graph Laplacian does not converge reliably without
+    a preconditioner and can return them out of order, in which case the second
+    column is not the Fiedler vector at all — a bad-but-not-random partition
+    that raises nothing.
+
+    Returns
+    -------
+    Tuple[Optional[torch.Tensor], Optional[str]]
+        ``(fiedler, None)`` on success, ``(None, reason)`` otherwise.
+    """
+    if vecs.ndim != 2 or vecs.shape[1] < 2:
+        return None, f"eigensolver returned {tuple(vecs.shape)} eigenvectors, need >= 2"
+    if not torch.isfinite(vals[:2]).all() or not torch.isfinite(vecs[:, :2]).all():
+        return None, "eigensolver returned non-finite values"
+    if vals[1] < vals[0]:
+        return None, (f"eigenvalues came back unordered "
+                      f"({vals[0].item():.6g} > {vals[1].item():.6g}), so column 1 "
+                      f"is not the Fiedler vector")
+    candidate = vecs[:, 1]
+    spread = (candidate.max() - candidate.min()).abs()
+    if spread <= 1e-12:
+        return None, ("second eigenvector is constant to machine precision; the "
+                      "subgraph is likely disconnected")
+    return candidate, None
+
+
 def _spectral_bisection_gpu(adjacency: sparse.SparseMatrix, indices: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Partition a subgraph using Fiedler vector computed via LOBPCG on GPU.
@@ -141,13 +173,14 @@ def _spectral_bisection_gpu(adjacency: sparse.SparseMatrix, indices: torch.Tenso
     degrees = torch.sparse.sum(A_sparse, dim=1).to_dense()
     
     # Solve eigenvalue problem
+    reason = None
+    fiedler = None
     try:
         # Use lobpcg
         # Simpler fallback: Use generic method or dense if small.
         if n < 2048:
             L_dense = torch.diag(degrees) - A_sparse.to_dense()
             vals, vecs = torch.linalg.eigh(L_dense)
-            fiedler = vecs[:, 1]
         else:
             # For sparse LOBPCG
             idx_d = torch.arange(n, device=device)
@@ -157,16 +190,33 @@ def _spectral_bisection_gpu(adjacency: sparse.SparseMatrix, indices: torch.Tenso
                 torch.cat([degrees, -sub_data]),
                 (n, n)
             ).coalesce()
-            
+
             vals, vecs = torch.lobpcg(L_sparse, k=2, largest=False)
-            fiedler = vecs[:, 1]
-            
-    except Exception as e:
-        # Fallback to random bisection if the eigensolver fails
-        labels = (torch.rand(n, device=device) > 0.5).long()
-        part0_local = torch.nonzero(labels == 0).squeeze(1)
-        part1_local = torch.nonzero(labels == 1).squeeze(1)
-        return indices_sorted[part0_local], indices_sorted[part1_local]
+
+        fiedler, reason = _validate_fiedler(vals, vecs)
+    # Narrow: eigensolver failures surface as RuntimeError (torch's
+    # LinAlgError subclasses it) or ValueError. A bare ``except Exception``
+    # here also swallowed MemoryError from the dense branch and any logic bug
+    # above, which is how a wrong partition could look like a solver problem.
+    except (RuntimeError, ValueError) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+
+    if fiedler is None:
+        warnings.warn(
+            f"spectral bisection of a {n}-node subgraph failed ({reason}); "
+            f"falling back to a contiguous split by node id. The partition "
+            f"quality — and therefore the halo size and communication volume of "
+            f"any distributed assembly built on it — will be worse than a real "
+            f"spectral cut. Consider method='coordinate' if node coordinates are "
+            f"available.",
+            UserWarning, stacklevel=2,
+        )
+        # Deterministic, and no draw from the global RNG: a coin flip per node
+        # maximises the edge cut (so the halo is essentially the whole subgraph)
+        # and, by consuming torch's global generator, made a seeded run
+        # irreproducible depending on whether the eigensolver happened to fail.
+        half = n // 2
+        return indices_sorted[:half], indices_sorted[half:]
 
     # Median cut
     median = torch.median(fiedler)

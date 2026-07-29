@@ -13,6 +13,7 @@ Strategy:
 """
 
 import threading
+import traceback
 import torch
 from typing import Type, Optional, Dict, List, Tuple
 
@@ -28,6 +29,23 @@ except ImportError:
     HAS_DSPARSE = False
 
 import torch.distributed as dist
+
+
+def _format_worker_errors(what: str, errors) -> str:
+    """Build a message that keeps each worker's traceback.
+
+    Reducing a worker failure to ``str(e)`` discarded the frame it happened in,
+    which made multi-GPU debugging guesswork: the same message can come from a
+    dozen places in the assembly stack.
+    """
+    blocks = []
+    for pid, exc, tb in errors:
+        blocks.append(
+            f"--- partition {pid}: {type(exc).__name__}: {exc} ---\n{tb}"
+        )
+    return (
+        f"{what} failed on {len(errors)} partition(s):\n" + "\n".join(blocks)
+    )
 
 
 # ─── True distributed assembly: each rank assembles ONLY its submesh ──
@@ -383,7 +401,7 @@ def _element_assemble_all(
 
     # ── Phase 2: parallel assembly (threads) ──
     results: List[Optional[Tuple]] = [None] * n
-    errors: List[Tuple[int, Exception]] = []
+    errors: List[Tuple[int, BaseException, str]] = []
 
     def _worker(i):
         try:
@@ -398,8 +416,11 @@ def _element_assemble_all(
             global_col = orig_nid[K_local.col.cpu()]
             values = K_local.edata.cpu()
             results[i] = (values, global_row, global_col)
-        except Exception as e:
-            errors.append((i, e))
+        # BaseException, not Exception: a KeyboardInterrupt (or SystemExit)
+        # inside a worker thread otherwise leaves results[i] as None and the
+        # failure is only noticed later, as a torch.cat on a None.
+        except BaseException as e:
+            errors.append((i, e, traceback.format_exc()))
 
     threads = []
     for i in range(n):
@@ -424,15 +445,20 @@ def _element_assemble_all(
             item[2].cpu()
 
     if errors:
-        msgs = [f"Partition {pid}: {e}" for pid, e in errors]
         raise RuntimeError(
-            f"Distributed assembly failed on {len(errors)} partition(s):\n"
-            + "\n".join(msgs)
-        )
+            _format_worker_errors("Distributed assembly", errors)
+        ) from errors[0][1]
 
     all_values, all_row, all_col = [], [], []
-    for r in results:
-        assert r is not None
+    for i, r in enumerate(results):
+        if r is None:
+            # Reached only if a worker died without recording an error at all.
+            # This used to be a bare ``assert``, which python -O strips -- and
+            # the next line would then fail on a None inside torch.cat.
+            raise RuntimeError(
+                f"partition {i} produced no result and reported no error; the "
+                f"worker thread died unexpectedly"
+            )
         vals, row, col = r
         if vals.numel() > 0:
             all_values.append(vals)
@@ -494,7 +520,7 @@ def _node_assemble_all(
 
     # ── Phase 2: parallel assembly ──
     node_results: List[Optional[torch.Tensor]] = [None] * n
-    errors: List[Tuple[int, Exception]] = []
+    errors: List[Tuple[int, BaseException, str]] = []
 
     def _worker(i):
         try:
@@ -503,8 +529,8 @@ def _node_assemble_all(
             if device.type == 'cuda':
                 torch.cuda.set_device(device)
             node_results[i] = asm(**lkw).cpu()
-        except Exception as e:
-            errors.append((i, e))
+        except BaseException as e:
+            errors.append((i, e, traceback.format_exc()))
 
     threads = []
     for i in range(n):
@@ -523,11 +549,9 @@ def _node_assemble_all(
             item[2].cpu()
 
     if errors:
-        msgs = [f"Partition {pid}: {e}" for pid, e in errors]
         raise RuntimeError(
-            f"Distributed node assembly failed on {len(errors)} partition(s):\n"
-            + "\n".join(msgs)
-        )
+            _format_worker_errors("Distributed node assembly", errors)
+        ) from errors[0][1]
 
     # ── Phase 3: gather into global vector ──
     first_i = next(i for i in range(n) if node_results[i] is not None)
