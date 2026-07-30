@@ -1,3 +1,16 @@
+# Electromagnetics Examples
+
+| Example | What it does |
+| --- | --- |
+| [`magnetostatic.py`](magnetostatic.py) | 3D magnetostatics: magnetic field around a current-carrying wire, via a stabilized nodal curl-curl formulation. Documented below. |
+| [`cavity_eigenmode/`](cavity_eigenmode/) | Full-wave cavity eigenmodes (HFSS "Eigenmode"): resonant frequencies, mode fields and dielectric Q of a closed metal box, validated against the analytic rectangular-cavity spectrum. |
+| [`cpw_resonator/`](cpw_resonator/) | Differentiable coplanar-waveguide resonator: quasi-TEM extraction of `(C, L, Z0, eps_eff)`, resonance frequency, participation ratio, exact autograd sensitivities, and gradient-based impedance design. |
+
+The last two are built on [`tensormesh.em`](../../tensormesh/em/); each has its own
+README with the formulation, the validation tables and the known limitations.
+
+---
+
 # Stabilized Nodal Magnetostatic Example
 
 This example solves a three-dimensional magnetostatic problem with the

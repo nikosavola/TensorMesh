@@ -86,6 +86,13 @@ a concrete TensorMesh script you can run.
 
       3D Maxwell: magnetic field around a wire via a stabilized nodal curl-curl formulation.
 
+   .. grid-item-card:: High-Frequency EM
+      :link: high_frequency_em
+      :link-type: doc
+      :img-top: /_static/maxwell/cpw_resonator.png
+
+      Cavity eigenmodes and a differentiable coplanar-waveguide resonator, both validated against exact solutions.
+
    .. grid-item-card:: Inverse Design & Identification
       :link: inverse_design
       :link-type: doc
@@ -123,6 +130,7 @@ a concrete TensorMesh script you can run.
    solid/index
    fluid/index
    maxwell
+   high_frequency_em
    inverse_design
    physics_informed
    dataset

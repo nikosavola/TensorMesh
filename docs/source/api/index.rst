@@ -85,6 +85,12 @@ Physics & Parallelism
 
       Isotropic material model and library presets.
 
+   .. grid-item-card:: Electromagnetics
+      :link: em
+      :link-type: doc
+
+      Frequency-domain EM: cavity eigenmodes and quasi-TEM transmission lines.
+
    .. grid-item-card:: Distributed
       :link: distributed
       :link-type: doc
@@ -137,6 +143,7 @@ Visualization
    functional
    optimizer
    material
+   em
    distributed
    nn
    dataset

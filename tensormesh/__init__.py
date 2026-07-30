@@ -17,6 +17,7 @@ from .element import element_type2element,\
 from .assemble import ElementAssembler, MixedElementAssembler, Field, BlockLayout, NodeAssembler, FacetAssembler, FacetBilinearAssembler
 from .assemble import LaplaceElementAssembler, AnisotropicLaplaceElementAssembler, MassElementAssembler, ScaledMassElementAssembler, LinearElasticityElementAssembler, const_node_assembler, func_node_assembler
 from .functional import *
+from . import em
 from .dataset import MeshGen
 from .distributed import (
     DistributedMesh,

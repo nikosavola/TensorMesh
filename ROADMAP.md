@@ -30,7 +30,18 @@ Remaining work for item 3:
 
 Topology-optimization scaffolding mostly exists: the density → SIMP → filter → OC pipeline is already proven on real problems (`tensormesh/optimizer/oc.py`, `examples/inverse_design/`). The wave objective is real (e.g. `|u|²` at a target point), so autograd's real-loss convention holds — but classic OC assumes monotone, compliance-like sensitivities, so a wave objective may want MMA instead.
 
-Scope note: scalar complex Helmholtz (complex Lagrange) covers acoustics and 2D / scalar (TE/TM) electromagnetics. **Full-vector 3D electromagnetics** needs H(curl) Nédélec elements — gated on item 5.
+Scope note: scalar complex Helmholtz (complex Lagrange) covers acoustics and 2D / scalar (TE/TM) electromagnetics. **Full-vector 3D electromagnetics** wants H(curl) Nédélec elements — gated on item 5 — but a usable interim path shipped as `tensormesh.em` (see below).
+
+## 3b. Frequency-domain electromagnetics (`tensormesh.em`) — ✅ interim path shipped
+
+An HFSS-style workflow now sits on top of the existing stack, covering the two solution types that matter most in practice, both differentiable end to end:
+
+- **Eigenmode** — `cavity_eigenmodes` solves the vector curl-curl eigenproblem for resonant frequencies, mode fields and dielectric Q. Since item 5 has not landed, it uses the classical **divergence-penalised nodal** formulation (`tensormesh/em/curlcurl.py`: `curl_curl_matrix`, `vector_mass_matrix`, `divergence_matrix`, `pec_mask`) plus a spurious-mode filter keyed on each candidate's divergence content. Validated against the analytic rectangular-cavity spectrum — degeneracies included — to **< 0.3 % on order-2 tetrahedra** (`tests/em/test_eigenmode.py`, `examples/maxwell/cavity_eigenmode/`). Two honest costs: **order 2 is mandatory** (order 1 is 10–20 % off, pinned by a test so the guidance cannot go stale), and `pec_mask` only handles **axis-aligned** conducting walls, raising `NotImplementedError` otherwise rather than silently solving the wrong problem. A general PEC surface needs rotated (constraint-operator) condensation — a smaller, self-contained gap than item 5.
+- **Quasi-TEM cross-section** — `line_parameters` extracts `(C, L, Z0, eps_eff, v_p)` from a 2D cross-section via two electrostatic solves (dielectric and vacuum), plus `energy_participation` for the participation ratio that turns a loss tangent into a resonator Q. This is the tractable route to structures whose length and feature size differ by three orders of magnitude. Validated against Wen's conformal-mapping CPW solution to **0.13 % on Z0 and 4e-6 relative on eps_eff** (`examples/maxwell/cpw_resonator/`).
+
+Differentiability is the point of both. Eigenvalues are made differentiable without differentiating the eigensolver, by recomputing the frequency as a Rayleigh quotient in torch with the eigenvector frozen — stationarity makes that exactly the first-order eigenvalue derivative. Shape derivatives come from a monotone piecewise-linear warp of the node coordinates that keeps the mesh conforming to the geometry, so no re-meshing per parameter. Both are checked against closed forms: the CPW's `dln f/dln length = -1.000000` and `dln f/dln eps_r = -eps_r/(2(1+eps_r))` to six decimals, the cavity's three geometric log-derivatives summing to `-1.00000000`. A Newton loop on `dZ0/dgap` hits a 50 Ω target in four solves.
+
+Remaining work here: **driven-modal S-parameters with wave ports** (needs 2D port-mode eigensolves feeding a 3D driven solve — the scalar `robin_operator` / `port_source` pair covers only the Helmholtz case today), surface-impedance boundaries for conductor loss, and general (non-axis-aligned) PEC constraints. Item 5's Nédélec elements would replace the penalised formulation outright and lift the order-2 requirement.
 
 ## 4. Distributed mixed assembly (`@distributed` × `MixedElementAssembler`)
 

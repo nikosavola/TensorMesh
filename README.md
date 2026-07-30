@@ -176,8 +176,8 @@ A small selection from the
       <sub><b>Lid-driven cavity</b> — incompressible Navier–Stokes; velocity field and streamlines.</sub>
     </td>
     <td align="center" width="25%">
-      <img src="https://raw.githubusercontent.com/camlab-ethz/TensorMesh/main/assets/magnetostatic_field.png" alt="Magnetostatic field" width="100%"/><br/>
-      <sub><b>Magnetostatics</b> — 3D magnetic field around a current-carrying wire (stabilized nodal curl-curl).</sub>
+      <img src="https://raw.githubusercontent.com/camlab-ethz/TensorMesh/main/assets/cpw_resonator.png" alt="Coplanar-waveguide resonator" width="100%"/><br/>
+      <sub><b>High-frequency EM</b> — differentiable coplanar-waveguide resonator; cross-section potential and exact autograd sensitivities.</sub>
     </td>
     <td align="center" width="25%">
       <img src="https://raw.githubusercontent.com/camlab-ethz/TensorMesh/main/assets/tensormesh_optimization.gif" alt="Topology optimization" width="100%"/><br/>
@@ -198,7 +198,7 @@ A small selection from the
 | **Wave** | [`examples/wave/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/wave) | Wave equation; Helmholtz; phononic-crystal band structures (Bloch-Floquet); open-domain acoustics/photonics with PML + plane-wave ports; waveguide mode analysis |
 | **Solid** | [`examples/solid/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/solid) | Cantilever beam, hyperelasticity, contact, plasticity, vibration modes + FRF |
 | **Fluid** | [`examples/fluid/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/fluid) | Taylor-Hood mixed elements throughout: Stokes convergence study, lid-driven cavity, cylinder flow, flow past obstacles, Rayleigh-Bénard, Taylor-Green |
-| **Magnetostatics** | [`examples/maxwell/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/maxwell) | 3D Maxwell: magnetic field around a current-carrying wire via a stabilized nodal curl-curl formulation |
+| **Electromagnetics** | [`examples/maxwell/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/maxwell) | 3D magnetostatics (stabilized nodal curl-curl); full-wave cavity eigenmodes validated against the analytic box spectrum; a differentiable coplanar-waveguide resonator matching conformal mapping to 0.1% |
 | **Inverse design** | [`examples/inverse_design/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/inverse_design) | Coefficient-field identification and density-based topology optimization, all via autograd |
 | **Physics-informed** | [`examples/physics_informed/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/physics_informed) | Train a neural network to minimize the assembled Galerkin residual |
 | **Dataset** | [`examples/dataset/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/dataset) | Batch dataset generation for ML (heat, wave, Poisson) |
@@ -242,6 +242,7 @@ The core workflow: **Mesh → Assembler → SparseMatrix → Condenser → Solve
 | `tensormesh.visualization`   | Matplotlib and PyVista plotting backends |
 | `tensormesh.functional`      | Tensor utilities for FEM (elasticity, Voigt notation, common ops) |
 | `tensormesh.material`        | Material property definitions for solid mechanics |
+| `tensormesh.em`              | Frequency-domain electromagnetics: `cavity_eigenmodes` (full-wave curl-curl eigenmodes + spurious-mode filter), `line_parameters` (quasi-TEM transmission-line extraction), EM `Material` library |
 | `tensormesh.optimizer`       | Optimization algorithms (e.g. OC for topology optimization) |
 
 ## Documentation
