@@ -6,8 +6,9 @@
 | [`cavity_eigenmode/`](cavity_eigenmode/) | Full-wave cavity eigenmodes (HFSS "Eigenmode"): resonant frequencies, mode fields and dielectric Q of a closed metal box, validated against the analytic rectangular-cavity spectrum. |
 | [`waveguide_sparameters/`](waveguide_sparameters/) | Driven N-port S-parameters (HFSS "Driven Terminal"): any number of ports, frequency sweep, Touchstone export, validated against the analytic waveguide two-port and one-port plus reciprocity/passivity/symmetry on a 3-port tee. |
 | [`cpw_resonator/`](cpw_resonator/) | Differentiable coplanar-waveguide resonator: quasi-TEM extraction of `(C, L, Z0, eps_eff)`, resonance frequency, participation ratio, exact autograd sensitivities, and gradient-based impedance design. |
+| [`qpdk_coupled_resonators/`](qpdk_coupled_resonators/) | Notebook: a real `resonator_coupled` cell from [`quantum-rf-pdk`](https://github.com/gdsfactory/quantum-rf-pdk), analysed with both solution types — coupled-pair capacitance matrix, even/odd impedances, the hanger notch, and a documented negative result on the 3D eigenmode path. |
 
-The last three are built on [`tensormesh.em`](../../tensormesh/em/); each has its
+The last four are built on [`tensormesh.em`](../../tensormesh/em/); each has its
 own README with the formulation, the validation tables and the known limitations.
 
 ---

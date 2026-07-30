@@ -172,6 +172,16 @@ def cavity_eigenmodes(mesh: Mesh,
     penalty : float, optional
         Divergence penalty :math:`s`. Keep it away from ``1.0``, where the
         parasites land exactly on the physical eigenvalues. Default ``2.0``.
+
+        The default suits a **closed cavity**, whose parasites sit above the
+        physical spectrum anyway. A structure that carries a **TEM mode** — an
+        open or magnetic-walled transmission line, where the fundamental sits at
+        the bottom of the spectrum — needs a much larger penalty,
+        :math:`s \sim 50`, to lift the parasites clear of it; at :math:`s = 2`
+        the TEM mode is still found but is interleaved with parasites of
+        :math:`O(1)` divergence ratio, so the shift-invert solve wastes its
+        Krylov budget on them and a small ``n_candidates`` can return nothing
+        physical. See ``examples/maxwell/qpdk_coupled_resonators/``.
     divergence_tol : float, optional
         Reject a candidate whose divergence ratio exceeds this. Default ``1e-2``.
     sigma : float, optional

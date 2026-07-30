@@ -15,6 +15,11 @@ to end**:
   transmission line and the resonance of a length of it
   (``examples/maxwell/cpw_resonator/cpw_resonator.py``).
 
+Plus one end-to-end case study that puts them together on a **real PDK layout**
+— a ``resonator_coupled`` cell from `quantum-rf-pdk
+<https://github.com/gdsfactory/quantum-rf-pdk>`__ — in
+``examples/maxwell/qpdk_coupled_resonators/qpdk_coupled_resonators.ipynb``.
+
 .. note::
 
    TensorMesh ships continuous **nodal Lagrange** elements; the
@@ -389,6 +394,77 @@ That converts a material loss tangent into a resonator loss,
 superconducting-circuit designers run a commercial field solver to get.
 
 
+A real PDK layout: coupled resonators from ``quantum-rf-pdk``
+--------------------------------------------------------------
+
+The notebook
+``examples/maxwell/qpdk_coupled_resonators/qpdk_coupled_resonators.ipynb`` takes
+the ``resonator_coupled`` cell straight from `quantum-rf-pdk
+<https://github.com/gdsfactory/quantum-rf-pdk>`__ — a 4 mm quarter-wave CPW
+resonator side-coupled to a feedline over 200 µm at a 20 µm gap — and runs it
+through the machinery above. The PDK ships its own HFSS notebooks and analytic
+``cpw_parameters`` / ``resonator_frequency`` models, so every number has a
+reference.
+
+Two things it adds beyond a single line.
+
+**A multi-conductor capacitance matrix.** Three electrostatic solves on the same
+coupled cross-section (both conductors driven together, then each alone) give the
+Maxwell matrix, and from it the even/odd impedances and the coupling coefficient:
+
+.. math::
+
+   Z_\text{even/odd} = \sqrt{L_\text{even/odd}/C_\text{even/odd}},
+   \qquad
+   k = \frac{Z_\text{even} - Z_\text{odd}}{Z_\text{even} + Z_\text{odd}} .
+
+At the PDK's 20 µm gap, on 21 k nodes: :math:`C = \begin{pmatrix} 163.348 &
+-5.068 \\ -5.068 & 163.222\end{pmatrix}` pF/m symmetric to *exactly* zero,
+:math:`Z_\text{even} = 52.580`, :math:`Z_\text{odd} = 49.416` Ω, :math:`k =
+0.031`. The two modes share an :math:`\varepsilon_\text{eff}` to four figures,
+because a CPW pair couples through :math:`Z_0` rather than through a velocity
+difference. ``dC_m/d\varepsilon_r`` by autograd matches central differences to
+1.2e-07 — through all three solves and the energy differences between them.
+
+**A check on the PDK's own thickness correction.** ``cpw_parameters`` applies a
+semi-empirical Gupta correction for the 200 nm metal. Cutting real 200 nm metal
+volumes out of the mesh, so the conductor surfaces become genuine boundaries,
+tests it: the :math:`\varepsilon_\text{eff}` shift agrees (−2.57 % predicted vs
+−3.17 % measured), while the :math:`Z_0` shift has the right sign but is about
+**twice as large** in the closed form as in the field solver.
+
+.. warning::
+
+   **The 3D eigenmode path does not yet reach a coplanar line**, and section 8 of
+   the notebook reports that with its evidence rather than omitting it.
+
+   It *is* exact for a TEM line whose conductors bound the domain: on a
+   parallel-plate resonator the exact standing wave's Rayleigh quotient is
+   :math:`k_0^2` to 1e-5, and the solver returns it as the lowest mode with a
+   divergence ratio of 6.9e-08 and harmonics at :math:`n^2`. But that needs
+   ``penalty≈50``; at the default 2 the mode is present at
+   :math:`k_0^2/k^2 = 1.0000` and **buried** among gradient parasites with
+   :math:`O(1)` divergence ratios on both sides of it, so a shift-invert solve
+   spends its Krylov budget on them. Hence a rule worth carrying:
+   **TEM-carrying geometries want** :math:`s\sim 50`, **not the default 2** — a
+   closed cavity's parasites are naturally pushed up, an open- or
+   magnetic-walled structure's are not.
+
+   That is still not enough for a *coplanar* cross-section. On a shielded 600 µm
+   CPW section whose 2D-extracted :math:`v_p` predicts a 100 GHz half-wave
+   fundamental, the lowest mode found is 9.7–14.7× too high across four
+   independent variations (penalty 2 and 50, 1 µm thick metal with real
+   boundaries, and a homogeneous fill with no dielectric interface). In every case
+   what is found are the **shield-box waveguide modes** — for the 60 µm box, 2511
+   GHz measured against a 2498 GHz analytic TE₁₀ cutoff — and the quasi-TEM
+   branch is simply *absent* from the discrete spectrum. It is not a mesh,
+   penalty, thickness or interface artefact; the fix is :doc:`roadmap </index>`
+   item 5, H(curl) Nédélec elements, which enforce tangential continuity only and
+   so permit the normal-field jump a coplanar conductor edge demands. Until then
+   the 2D quasi-TEM route is the correct tool here, and it is both more accurate
+   and thousands of times cheaper.
+
+
 Differentiability
 -----------------
 
@@ -505,11 +581,16 @@ Running the examples
    python examples/maxwell/cavity_eigenmode/cavity_eigenmode.py --order 1
    python examples/maxwell/waveguide_sparameters/waveguide_sparameters.py
    python examples/maxwell/waveguide_sparameters/waveguide_sparameters.py --convergence
+   jupyter lab examples/maxwell/qpdk_coupled_resonators/qpdk_coupled_resonators.ipynb
 
 The CPW script writes ``cpw_resonator.png`` (cross-section potential and the
 sensitivity check); the cavity script writes ``cavity_eigenmode.png`` and a
 ``cavity_modes.vtu`` with the mode fields for ParaView; the driven script writes
 ``waveguide_sparameters.png`` and a Touchstone ``waveguide_tee.s3p``.
+
+The notebook needs ``qpdk`` (Python ≥ 3.12) for the layout and the PDK's analytic
+models; without it, it falls back to the published cross-section parameters and
+every simulation section still runs.
 
 
 Limitations
@@ -520,6 +601,9 @@ Limitations
   valid only on axis-aligned walls; a curved conductor raises
   ``NotImplementedError`` rather than silently solving the wrong problem.
 * **Order-2 meshes for the 3D vector solver**, as above.
+* **No quasi-TEM branch in the 3D eigenmode spectrum** of a coplanar,
+  multi-conductor cross-section, as above; and TEM-carrying geometries need a much
+  larger ``penalty`` (:math:`s\sim 50`) than a hollow cavity's default 2.
 * **Zero-thickness conductors** in the quasi-TEM extraction — real films are
   100–200 nm thick, worth a percent or two on :math:`Z_0`.
 * **Dielectric loss only.** Conductor loss needs a surface-impedance
