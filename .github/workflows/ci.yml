@@ -59,3 +59,10 @@ jobs:
         # @pytest.mark.skipif(not torch.cuda.is_available()) and report as
         # skipped here rather than failing.
         run: pytest tests/ -v
+
+      - name: Run input-validation tests under python -O
+        # Only this file, not the whole suite: pytest's assertion rewriting
+        # of plain `assert` in other test files behaves inconsistently under
+        # -O. This file exists specifically to prove public-API validation
+        # survives assert-stripping, so it's the one that must run this way.
+        run: python -O -m pytest tests/test_input_validation.py -v

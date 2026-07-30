@@ -971,27 +971,32 @@ class MixedElementAssembler(nn.Module):
     # ------------------------------------------------------------------ #
     def _normalize_inputs(self, points, point_data, element_data, scalar_data, field_data):
         """Validate/normalize the ``__call__``/``assemble_vector`` inputs."""
-        assert isinstance(point_data, dict) or point_data is None, (
-            f"point_data should be a dict, but got {type(point_data)}. "
-            f"Please pass in extra parameters using key-value pairs"
-        )
+        if not (isinstance(point_data, dict) or point_data is None):
+            raise TypeError(
+                f"point_data should be a dict, but got {type(point_data)}. "
+                f"Please pass in extra parameters using key-value pairs")
         if point_data is None:
             point_data = {}
 
-        if element_data is None:
+        if not element_data:
             element_data = {}
         else:
             if not isinstance(next(iter(element_data.values())), dict):
-                assert len(self.element_types) == 1
+                if len(self.element_types) != 1:
+                    raise ValueError(
+                        f"element_data may be a flat {{key: tensor}} dict only "
+                        f"for single-element-type assemblers, but this one has "
+                        f"element_types={self.element_types}; pass "
+                        f"{{key: {{element_type: tensor}}}} instead")
                 element_type = self.element_types[0]
                 element_data = {key: {element_type: value} for key, value in element_data.items()}  # type: ignore
             for key in element_data:
                 for element_type in self.element_types:
-                    assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0], (
-                        f"the shape of {key} should be "
-                        f"[{self.elements[element_type].shape[0]}, ...], but got "
-                        f"{element_data[key][element_type].shape[0]}"
-                    )
+                    if element_data[key][element_type].shape[0] != self.elements[element_type].shape[0]:
+                        raise ValueError(
+                            f"the shape of {key} should be "
+                            f"[{self.elements[element_type].shape[0]}, ...], but got "
+                            f"{element_data[key][element_type].shape[0]}")
 
         if scalar_data is None:
             scalar_data = {}
@@ -1003,16 +1008,15 @@ class MixedElementAssembler(nn.Module):
         else:
             checked: Dict[str, Tuple[str, torch.Tensor]] = {}
             for key, spec in field_data.items():
-                assert isinstance(spec, tuple) and len(spec) == 2, (
-                    f"field_data[{key!r}] must be a (field_name, values) tuple"
-                )
+                if not (isinstance(spec, tuple) and len(spec) == 2):
+                    raise TypeError(f"field_data[{key!r}] must be a (field_name, values) tuple")
                 fname, values = spec
                 f = self._field(fname)
                 n_f = self.field_n_nodes[fname]
-                assert values.shape[0] == n_f, (
-                    f"field_data[{key!r}]: values must have shape [{n_f}, ...] "
-                    f"(nodes of field {fname!r}), got {list(values.shape)}"
-                )
+                if values.shape[0] != n_f:
+                    raise ValueError(
+                        f"field_data[{key!r}]: values must have shape [{n_f}, ...] "
+                        f"(nodes of field {fname!r}), got {list(values.shape)}")
                 checked[key] = (fname, values)
             field_data = checked
 
@@ -1020,10 +1024,10 @@ class MixedElementAssembler(nn.Module):
             points = self._points
         else:
             for element_type in self.element_types:
-                assert points.shape[1] == self.transformation[element_type].dim, (
-                    f"the dimension of points should be "
-                    f"{self.transformation[element_type].dim}, but got {points.shape[1]}"
-                )
+                if points.shape[1] != self.transformation[element_type].dim:
+                    raise ValueError(
+                        f"the dimension of points should be "
+                        f"{self.transformation[element_type].dim}, but got {points.shape[1]}")
                 self.transformation[element_type].update_points(points)  # type: ignore
 
         point_data["x"] = points  # type: ignore
@@ -1031,9 +1035,8 @@ class MixedElementAssembler(nn.Module):
         self.type(points.dtype).to(points.device)
 
         for key, value in point_data.items():
-            assert value.shape[0] == points.shape[0], (
-                f"the shape of {key} should be [n_point, ...], but got {value.shape}"
-            )
+            if value.shape[0] != points.shape[0]:
+                raise ValueError(f"the shape of {key} should be [n_point, ...], but got {value.shape}")
         return points, point_data, element_data, scalar_data, field_data
 
     def _pass_context(self, params, field_data, dtype, device):

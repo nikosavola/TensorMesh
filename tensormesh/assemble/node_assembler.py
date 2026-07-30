@@ -138,20 +138,24 @@ class NodeAssembler(nn.Module):
         
     def _integrate(self, batch_integral, jxw, n_element, n_basis, use_element_parallel):
         if not use_element_parallel:
-            error_msg = f"the shape returned by forward function is {batch_integral.shape} which is not supported, should either be [batch_size,{n_basis}] or [batch_size,{n_basis}, dof_per_point]"
-            if not (batch_integral.dim() == 2 or batch_integral.dim() == 3):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[1] == n_basis):
-                raise ValueError(error_msg)
+            valid = batch_integral.dim() in (2, 3) and batch_integral.shape[1] == n_basis
+            if not valid:
+                raise ValueError(
+                    f"the shape returned by forward function is {batch_integral.shape} "
+                    f"which is not supported, should either be "
+                    f"[batch_size,{n_basis}] or [batch_size,{n_basis}, dof_per_point]")
             batch_integral = torch.einsum("qi...,eq->ei...", batch_integral, jxw) # [n_element, n_basis, ...]
         else:
-            error_msg = f"the shape returned by forward function is {batch_integral.shape} which is not supported, should either be [{n_element},batch_size,{n_basis}] or [{n_element},batch_size,{n_basis}, dof_per_point]"
-            if not (batch_integral.dim() == 3 or batch_integral.dim() == 4):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[0] == n_element):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[2] == n_basis):
-                raise ValueError(error_msg)
+            valid = (
+                batch_integral.dim() in (3, 4)
+                and batch_integral.shape[0] == n_element
+                and batch_integral.shape[2] == n_basis
+            )
+            if not valid:
+                raise ValueError(
+                    f"the shape returned by forward function is {batch_integral.shape} "
+                    f"which is not supported, should either be "
+                    f"[{n_element},batch_size,{n_basis}] or [{n_element},batch_size,{n_basis}, dof_per_point]")
             batch_integral = torch.einsum("eqb...,eq->eb...", batch_integral, jxw) # [n_element, n_basis, ...]
         return batch_integral
     
@@ -611,9 +615,8 @@ class NodeAssembler(nn.Module):
         NodeAssembler
             A new assembler sharing the same mesh.
         """
-        err_msg = f"the object {obj} should inheritate from NodeAssembler"
-        if not (isinstance(obj, NodeAssembler)):
-            raise TypeError(err_msg)
+        if not isinstance(obj, NodeAssembler):
+            raise TypeError(f"the object {obj} should inherit from NodeAssembler")
         return cls(
                 obj.projector, 
                 obj.transformation,
@@ -732,7 +735,8 @@ class NodeAssembler(nn.Module):
             A new assembler that owns the mesh topology.
         """
         elements            = mesh.elements()
-        assert isinstance(mesh.points, torch.Tensor)
+        if not isinstance(mesh.points, torch.Tensor):
+            raise TypeError(f"mesh.points should be a torch.Tensor, but got {type(mesh.points)}")
         points              = mesh.points
         if isinstance(elements, torch.Tensor):
             elements = {mesh.default_element_type: elements}

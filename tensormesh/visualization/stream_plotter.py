@@ -89,16 +89,17 @@ class StreamPlotter:
             whether to show the mesh, default is True
         """
 
-        # assertion
-        assert dim(points) == 2 
-        assert points.shape[1] == 2 
+        if dim(points) != 2 or points.shape[1] != 2:
+            raise ValueError(f"points should be [n_point, 2], but got shape {list(points.shape)}")
         n_point = points.shape[0]
-         
-        assert n_point == point_values.shape[0], f"points.shape[0] must be {point_values.shape[0]}, but got {n_point}"
-        if ax is None: 
-            assert not isinstance(self.axes, np.ndarray), "ax must be specified when there are multiple axes"
-            ax = self.axes 
-      
+
+        if n_point != point_values.shape[0]:
+            raise ValueError(f"points.shape[0] must be {point_values.shape[0]}, but got {n_point}")
+        if ax is None:
+            if isinstance(self.axes, np.ndarray):
+                raise ValueError("ax must be specified when there are multiple axes")
+            ax = self.axes
+
         # draw the main figure
         if ax in self.ax2img: # update not draw from scratch
             img = self.ax2img[ax]
@@ -106,7 +107,8 @@ class StreamPlotter:
             if umin is not None and umax is not None:
                 img.set_clim(umin, umax)
             if show_colorbar:
-                assert ax in self.ax2cb, f"You should draw the point value with colorbar first before updating the colorbar"
+                if ax not in self.ax2cb:
+                    raise RuntimeError("you should draw the point value with colorbar first before updating the colorbar")
                 self.ax2cb[ax].update_normal(img)
         else: # draw from scratch
             img,_ = draw_point_value_2d(
@@ -163,13 +165,13 @@ def draw_mesh_2d_static(points:torch.Tensor|np.ndarray,
                         **kwargs
                           ):
     
-    assert dim(points) == 2 
-    assert points.shape[1] == 2
+    if dim(points) != 2 or points.shape[1] != 2:
+        raise ValueError(f"points should be [n_point, 2], but got shape {list(points.shape)}")
     n_point = points.shape[0]
 
     if isinstance(point_values,(torch.Tensor, np.ndarray)):
-        assert dim(point_values) == 1
-        assert point_values.shape[0] == n_point 
+        if dim(point_values) != 1 or point_values.shape[0] != n_point:
+            raise ValueError(f"point_values should be [{n_point}], but got shape {list(point_values.shape)}")
         point_values = as_ndarray(point_values)
 
         fig, ax = plt.subplots(figsize=(10, 10))
@@ -193,8 +195,8 @@ def draw_mesh_2d_static(points:torch.Tensor|np.ndarray,
     elif isinstance(point_values, dict):
         for k,v in point_values.items():
             point_values[k] = as_ndarray(v)
-            assert dim(v) == 1
-            assert v.shape[0] == n_point 
+            if dim(v) != 1 or v.shape[0] != n_point:
+                raise ValueError(f"point_values[{k!r}] should be [{n_point}], but got shape {list(v.shape)}")
 
         ncols = len(point_values)
         fig, ax = plt.subplots(ncols=ncols, figsize=(ncols*5, 5))
@@ -245,8 +247,8 @@ def draw_mesh_2d_stream(
             each tensor or ndarray should be of shape [time_seq, n_points]
 
     """
-    assert points.dim() == 2 
-    assert points.shape[1] == 2 
+    if points.dim() != 2 or points.shape[1] != 2:
+        raise ValueError(f"points should be [n_point, 2], but got shape {list(points.shape)}")
     n_point = points.shape[0]
 
     if isinstance(point_values, (torch.Tensor,np.ndarray,list,tuple)):
@@ -255,8 +257,9 @@ def draw_mesh_2d_stream(
             point_values = np.stack(point_values, 0)
         else:
             point_values = as_ndarray(point_values)
-        assert dim(point_values) == 2 
-        assert point_values.shape[1] == n_point
+        if dim(point_values) != 2 or point_values.shape[1] != n_point:
+            raise ValueError(
+                f"point_values should be [time_seq, {n_point}], but got shape {list(point_values.shape)}")
         time_seq = point_values.shape[0]
 
         ncols = len(point_values)
@@ -286,12 +289,13 @@ def draw_mesh_2d_stream(
             if isinstance(v, (list,  tuple)):
                 v = [as_ndarray(x) for x in v]
                 v = np.stack(v, 0)
-            assert dim(v) == 2
-            assert v.shape[1] == n_point 
+            if dim(v) != 2 or v.shape[1] != n_point:
+                raise ValueError(f"point_values[{k!r}] should be [time_seq, {n_point}], but got shape {list(v.shape)}")
             point_values[k] = as_ndarray(v)
         time_seq = next(iter(point_values.values())).shape[0]
         for k, v in point_values.items():
-            assert v.shape[0] == time_seq,f"{k} is of shape {v.shape} but expected {(time_seq, n_point)}"
+            if v.shape[0] != time_seq:
+                raise ValueError(f"{k} is of shape {v.shape} but expected {(time_seq, n_point)}")
 
         ncols = len(point_values)
 

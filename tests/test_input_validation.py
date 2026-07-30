@@ -38,11 +38,15 @@ class Load(NodeAssembler):
         return v
 
 
-def test_assertions_are_actually_stripped_under_O():
-    """Guard the premise: if this ever fails, -O stopped stripping asserts."""
+def test_python_o_flag_matches_debug_state():
+    """Guard the premise. Uses ``raise``, not ``assert``: an ``assert`` here
+    would itself be stripped under ``-O``, making this check vacuously pass
+    in exactly the mode it's supposed to guard."""
     import sys
-    stripped = not __debug__
-    assert stripped == (sys.flags.optimize > 0)
+    if (sys.flags.optimize > 0) != (not __debug__):
+        raise RuntimeError(
+            "sys.flags.optimize and __debug__ disagree; the -O premise "
+            "these tests rely on no longer holds")
 
 
 # --------------------------------------------------------------------------

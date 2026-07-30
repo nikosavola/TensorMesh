@@ -159,7 +159,8 @@ class FacetAssembler(nn.Module):
         point_data["x"] = points # type:ignore
 
         for key, value in point_data.items():
-            assert value.shape[0] == self.n_points, f"the shape of {key} should be [n_point, ...], but got {value.shape}"
+            if value.shape[0] != self.n_points:
+                raise ValueError(f"the shape of {key} should be [n_point, ...], but got {value.shape}")
  
         fn        = self.forward if func is None else func
 
@@ -354,8 +355,8 @@ class FacetAssembler(nn.Module):
         FacetAssembler
             A new assembler sharing the same boundary topology.
         """
-        err_msg = f"the object {obj} should inheritate from NodeAssembler"
-        assert isinstance(obj, FacetAssembler), err_msg
+        if not isinstance(obj, FacetAssembler):
+            raise TypeError(f"the object {obj} should inherit from FacetAssembler")
         return cls(
                     obj.facet_mask,
                     obj.projector, 
@@ -553,7 +554,10 @@ class FacetAssembler(nn.Module):
             boundary_mask = mesh.boundary_mask
         elif isinstance(boundary_mask, str):
             boundary_mask = mesh.point_data[boundary_mask]
-        assert boundary_mask.dim() == 1 and boundary_mask.shape[0] == n_points
+        if boundary_mask.dim() != 1 or boundary_mask.shape[0] != n_points:
+            raise ValueError(
+                f"boundary_mask should be a 1D tensor of shape [{n_points}], "
+                f"but got shape {list(boundary_mask.shape)}")
 
         return cls.from_elements(points, 
                                  elements, # type:ignore 

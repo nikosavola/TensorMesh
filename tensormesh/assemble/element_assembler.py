@@ -200,30 +200,33 @@ class ElementAssembler(nn.Module):
         if batch_integral.is_complex() and not jxw.is_complex():
             jxw = jxw.to(batch_integral.dtype)
         if use_element_parallel:
-            error_msg = f"the shape returned by forward function is {[*batch_integral.shape]} which is not supported, should either be [{n_element}, batch_size, {n_basis},{n_basis}] or [{n_element}, batch_size,{n_basis},{n_basis}, dof_per_point, dof_per_point]"
-            if not (batch_integral.dim() == 4 or batch_integral.dim() == 6):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[0] == n_element):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[2] == n_basis):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[3] == n_basis):
-                raise ValueError(error_msg)
-            if batch_integral.dim() == 6:
-                if not (batch_integral.shape[-1] == batch_integral.shape[-2]):
-                    raise ValueError(error_msg)
+            valid = (
+                batch_integral.dim() in (4, 6)
+                and batch_integral.shape[0] == n_element
+                and batch_integral.shape[2] == n_basis
+                and batch_integral.shape[3] == n_basis
+                and (batch_integral.dim() != 6 or batch_integral.shape[-1] == batch_integral.shape[-2])
+            )
+            if not valid:
+                raise ValueError(
+                    f"the shape returned by forward function is {[*batch_integral.shape]} "
+                    f"which is not supported, should either be "
+                    f"[{n_element}, batch_size, {n_basis},{n_basis}] or "
+                    f"[{n_element}, batch_size,{n_basis},{n_basis}, dof_per_point, dof_per_point]")
             batch_integral = torch.einsum("eqij...,eq->eij...", batch_integral, jxw)
         else:
-            error_msg = f"the shape returned by forward function is {[*batch_integral.shape]} which is not supported, should either be [batch_size, {n_basis},{n_basis}] or [batch_size,{n_basis},{n_basis}, dof_per_point, dof_per_point]"
-            if not (batch_integral.dim() == 3 or batch_integral.dim() == 5):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[1] == n_basis):
-                raise ValueError(error_msg)
-            if not (batch_integral.shape[2] == n_basis):
-                raise ValueError(error_msg)
-            if batch_integral.dim() == 5:
-                if not (batch_integral.shape[-1] == batch_integral.shape[-2]):
-                    raise ValueError(error_msg)
+            valid = (
+                batch_integral.dim() in (3, 5)
+                and batch_integral.shape[1] == n_basis
+                and batch_integral.shape[2] == n_basis
+                and (batch_integral.dim() != 5 or batch_integral.shape[-1] == batch_integral.shape[-2])
+            )
+            if not valid:
+                raise ValueError(
+                    f"the shape returned by forward function is {[*batch_integral.shape]} "
+                    f"which is not supported, should either be "
+                    f"[batch_size, {n_basis},{n_basis}] or "
+                    f"[batch_size,{n_basis},{n_basis}, dof_per_point, dof_per_point]")
             batch_integral = torch.einsum("qij...,eq->eij...", batch_integral, jxw)
 
         return batch_integral
@@ -296,21 +299,29 @@ class ElementAssembler(nn.Module):
             point_data = {}
 
         # make sure element data is Dict[str,Dict[str,  torch.Tensor]]
-        if element_data is None:
-            element_data = {element_type:{} for element_type in self.element_types} # 
+        if not element_data:
+            element_data = {element_type:{} for element_type in self.element_types} #
+        elif not isinstance(next(iter(element_data.values())), dict):
+            if len(self.element_types) != 1:
+                raise ValueError(
+                    f"element_data may be a flat {{key: tensor}} dict only "
+                    f"for single-element-type assemblers, but this one has "
+                    f"element_types={self.element_types}; pass "
+                    f"{{key: {{element_type: tensor}}}} instead")
+            element_type = self.element_types[0]
+            element_data = {key:{element_type:value} for key, value in element_data.items()} # type:ignore
+            for  key in element_data:
+                for element_type in self.element_types:
+                    if not (element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]):
+                        raise ValueError(f"the shape of {key} should be [{self.elements[element_type].shape[0]}, ...], but got {element_data[key][element_type].shape[0]}")
         else:
-            if not isinstance(next(iter(element_data.values())), dict):
-                assert len(self.element_types) == 1
-                element_type = self.element_types[0]
-                element_data = {key:{element_type:value} for key, value in element_data.items()} # type:ignore
-                for  key in element_data:
-                    for element_type in self.element_types:
-                        if not (element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]):
-                            raise ValueError(f"the shape of {key} should be [{self.elements[element_type].shape[0]}, ...], but got {element_data[key][element_type].shape[0]}")
-            else:
-                for key, value in element_data.items():
-                    for element_type in self.element_types:
-                        assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]
+            for key, value in element_data.items():
+                for element_type in self.element_types:
+                    if element_data[key][element_type].shape[0] != self.elements[element_type].shape[0]:
+                        raise ValueError(
+                            f"the shape of {key} should be "
+                            f"[{self.elements[element_type].shape[0]}, ...], but got "
+                            f"{element_data[key][element_type].shape[0]}")
         
         # make sure scalar data is Dict[str, torch.Tensor]
         if scalar_data is None:
@@ -571,21 +582,34 @@ class ElementAssembler(nn.Module):
             
         """
         if not (isinstance(point_data, dict) or point_data is None):
-            raise TypeError(f"point_data should be a dict")
+            raise TypeError(f"point_data should be a dict, but got {type(point_data)}")
         if point_data is None: point_data = {}
-        if element_data is None: element_data = {element_type:{} for element_type in self.element_types}
+        if not element_data:
+            element_data = {element_type:{} for element_type in self.element_types}
+        elif not isinstance(next(iter(element_data.values())), dict):
+            if len(self.element_types) != 1:
+                raise ValueError(
+                    f"element_data may be a flat {{key: tensor}} dict only "
+                    f"for single-element-type assemblers, but this one has "
+                    f"element_types={self.element_types}; pass "
+                    f"{{key: {{element_type: tensor}}}} instead")
+            element_type = self.element_types[0]
+            element_data = {key:{element_type:value} for key, value in element_data.items()}
+            for key in element_data:
+                for element_type in self.element_types:
+                    if element_data[key][element_type].shape[0] != self.elements[element_type].shape[0]:
+                        raise ValueError(
+                            f"the shape of {key} should be "
+                            f"[{self.elements[element_type].shape[0]}, ...], but got "
+                            f"{element_data[key][element_type].shape[0]}")
         else:
-            if not isinstance(next(iter(element_data.values())), dict):
-                assert len(self.element_types) == 1
-                element_type = self.element_types[0]
-                element_data = {key:{element_type:value} for key, value in element_data.items()}
-                for key in element_data:
-                    for element_type in self.element_types:
-                        assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]
-            else:
-                for key, value in element_data.items():
-                    for element_type in self.element_types:
-                        assert element_data[key][element_type].shape[0] == self.elements[element_type].shape[0]
+            for key, value in element_data.items():
+                for element_type in self.element_types:
+                    if element_data[key][element_type].shape[0] != self.elements[element_type].shape[0]:
+                        raise ValueError(
+                            f"the shape of {key} should be "
+                            f"[{self.elements[element_type].shape[0]}, ...], but got "
+                            f"{element_data[key][element_type].shape[0]}")
         
         if scalar_data is None: scalar_data = {}
         else: scalar_data = {k:torch.tensor(v) for k,v in scalar_data.items()}
@@ -830,7 +854,8 @@ class ElementAssembler(nn.Module):
             A new assembler that owns the mesh topology.
         """
 
-        assert project in ['reduce', 'sparse']
+        if project not in ('reduce', 'sparse'):
+            raise ValueError(f"project must be 'reduce' or 'sparse', but got {project}")
 
         points:torch.Tensor   = mesh.points # type: ignore
         elements              = mesh.elements() # type:ignore

@@ -196,7 +196,11 @@ class Mesh(nn.Module):
                 raise TypeError(
                     "value should be either a torch.Tensor or "
                     "Dict[element_type, torch.Tensor]")
-            if set(self.default_element_type).difference(value.keys()):
+            default_element_types = (
+                {self.default_element_type}
+                if isinstance(self.default_element_type, str)
+                else set(self.default_element_type))
+            if default_element_types != set(value.keys()):
                 raise ValueError(
                     f"the keys of value should be exactly "
                     f"{self.default_element_type}, but got {list(value.keys())}")
@@ -320,14 +324,17 @@ class Mesh(nn.Module):
             if key.startswith("is_") or key.endswith("_mask"):
                 mesh.field_data[key] = mesh.field_data[key].astype(float)
         
-        # assert no bool variables, since file cannot save bool
+        # bool is not supported in meshio's file formats
         for key in list(mesh.point_data.keys()):
-            assert mesh.point_data[key].dtype != bool, f"PointData: bool is not supported in meshio, but got {key}"
+            if mesh.point_data[key].dtype == bool:
+                raise TypeError(f"PointData: bool is not supported in meshio, but got {key}")
         for key in list(mesh.cell_data.keys()):
             for i, _v in enumerate(mesh.cell_data[key]):
-                assert _v.dtype != bool, f"CellData: bool is not supported in meshio, but got {key}"
+                if _v.dtype == bool:
+                    raise TypeError(f"CellData: bool is not supported in meshio, but got {key}")
         for key in list(mesh.field_data.keys()):
-            assert mesh.field_data[key].dtype != bool, f"FieldData: bool is not supported in meshio, but got {key}"
+            if mesh.field_data[key].dtype == bool:
+                raise TypeError(f"FieldData: bool is not supported in meshio, but got {key}")
         
         if file_name.endswith(".vtk") or file_name.endswith(".vtu"):
             # if vtk/vtu turn 2d to 3d 

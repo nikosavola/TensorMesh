@@ -67,9 +67,9 @@ class Condenser(nn.Module):
         Shapes of :math:`K_{ii}` and :math:`K_{io}`.
     n_inner_dof, n_outer_dof, n_dof : int or None
         DOF counts.
-    layout_hash : int or None
-        Sparsity-pattern hash cached from the first input matrix; used to
-        detect a pattern change on subsequent calls.
+    layout_signature : tuple or None
+        Sparsity-pattern signature cached from the first input matrix; used
+        to reject a later call with a different pattern (see :meth:`__call__`).
     K_ou2in : SparseMatrix or None
         Cached :math:`K_{io}` block; reused by :meth:`condense_rhs`.
 
@@ -85,7 +85,9 @@ class Condenser(nn.Module):
     masks and caches them on the instance. Subsequent calls reuse the
     cached layout as long as the input
     :class:`~tensormesh.sparse.SparseMatrix` has the same sparsity pattern
-    (checked via ``matrix.layout_hash``). The lazy buffers are registered
+    (checked via ``matrix.layout_signature``); a different pattern raises
+    ``RuntimeError`` rather than recomputing the layout, since a new
+    :class:`Condenser` is needed anyway. The lazy buffers are registered
     with ``persistent=False`` so they are not saved into ``state_dict``.
 
     Examples
@@ -186,8 +188,9 @@ class Condenser(nn.Module):
     def _compute_layout(self, matrix:SparseMatrix):
         """Precompute and cache inner / outer edge masks and local DOF indices.
 
-        Called lazily on the first :meth:`__call__` and refreshed whenever
-        ``matrix.layout_hash`` changes between calls.
+        Called lazily on the first :meth:`__call__` only. A later call with
+        a matrix of different sparsity pattern raises ``RuntimeError``
+        rather than recomputing the layout here.
 
         Parameters
         ----------

@@ -297,20 +297,19 @@ class ImplicitLinearRungeKutta:
             
             if i == 0:
                 use_sparse = isinstance(Mi, SparseMatrix) or isinstance(Ai, SparseMatrix)
-                if use_sparse:
-                    if not (not (isinstance(Mi, torch.Tensor) or isinstance(Ai, torch.Tensor))):
-                        raise TypeError(f"stage 0 mixes SparseMatrix and dense torch.Tensor; pick one (got M={type(Mi)}, A={type(Ai)})")
+                if use_sparse and (isinstance(Mi, torch.Tensor) or isinstance(Ai, torch.Tensor)):
+                    raise TypeError(f"stage 0 mixes SparseMatrix and dense torch.Tensor; pick one (got M={type(Mi)}, A={type(Ai)})")
             else: # check if all the matrices are of the same type
                 if use_sparse: # if use_sparse, then all the matrices should be SparseMatrix or float
-                    if not (not isinstance(Ai, torch.Tensor)):
-                        raise TypeError(f"expected A to be SparseMatrix or None, got {type(Ai)}")
-                    if not (not isinstance(Mi, torch.Tensor)):
-                        raise TypeError(f"expected M to be SparseMatrix or None, got {type(Mi)}")
+                    if isinstance(Ai, torch.Tensor):
+                        raise TypeError(f"expected A to be SparseMatrix or float, got {type(Ai)}")
+                    if isinstance(Mi, torch.Tensor):
+                        raise TypeError(f"expected M to be SparseMatrix or float, got {type(Mi)}")
                 else: # if not use_sparse, then all the matrices should be torch.Tensor or float
-                    if not (not isinstance(Ai, SparseMatrix)):
-                        raise TypeError(f"expected A to be torch.Tensor or None, got {type(Ai)}")
-                    if not (not isinstance(Mi, SparseMatrix)):
-                        raise TypeError(f"expected M to be torch.Tensor or None, got {type(Mi)}")
+                    if isinstance(Ai, SparseMatrix):
+                        raise TypeError(f"expected A to be torch.Tensor or float, got {type(Ai)}")
+                    if isinstance(Mi, SparseMatrix):
+                        raise TypeError(f"expected M to be torch.Tensor or float, got {type(Mi)}")
             
             # convert Mi, Ai to torch.Tensor or SparseMatrix
             if isinstance(Mi, (int, float)):
