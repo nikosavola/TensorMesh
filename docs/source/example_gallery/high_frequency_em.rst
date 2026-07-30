@@ -1,13 +1,16 @@
 High-Frequency Electromagnetics
 ===============================
 
-Two frequency-domain solution types, mirroring the two an HFSS user reaches
-for most often, both built on :mod:`tensormesh.em` and both **differentiable
-end to end**:
+Three frequency-domain solution types, mirroring the ones an HFSS user reaches
+for most often, all built on :mod:`tensormesh.em` and all **differentiable end
+to end**:
 
 * **Eigenmode** — the resonances of a closed structure, from the vector
   curl-curl eigenproblem
   (``examples/maxwell/cavity_eigenmode/cavity_eigenmode.py``).
+* **Driven terminal** — the scattering matrix of an :math:`n`-port structure over
+  a frequency sweep
+  (``examples/maxwell/waveguide_sparameters/waveguide_sparameters.py``).
 * **Quasi-TEM cross-section** — the per-unit-length parameters of a planar
   transmission line and the resonance of a length of it
   (``examples/maxwell/cpw_resonator/cpw_resonator.py``).
@@ -23,10 +26,11 @@ end to end**:
    their divergence content. It reproduces a rectangular cavity's analytic
    spectrum to well under 1 % — but only on **order-2** meshes.
 
-   Driven-modal S-parameter extraction with wave ports is not implemented.
-   The scalar port and absorbing-boundary operators in
-   :mod:`tensormesh.operator` cover the Helmholtz (acoustic, 2D TE/TM) case —
-   see :doc:`open_domain_wave`.
+   The driven solver takes **one propagating mode per port**, whose profile you
+   supply; there is no automatic 2D port eigensolve and no multi-terminal
+   decomposition of a multiconductor port. For the scalar (acoustic, 2D TE/TM)
+   analogue see the port operators in :mod:`tensormesh.operator` and
+   :doc:`open_domain_wave`.
 
 
 Eigenmode: a rectangular cavity
@@ -143,6 +147,147 @@ integrated over it,
 
 an energy-weighted average of the local loss tangent. For a uniform fill it
 comes out to exactly :math:`1/\tan\delta` for every mode.
+
+
+Driven terminal: N-port S-parameters
+------------------------------------
+
+:func:`~tensormesh.em.driven_terminal` excites each port in turn and reads the
+scattering matrix off the port faces. Any number of ports, any sweep:
+
+.. code-block:: python
+
+   from tensormesh.em import driven_terminal, rectangular_te10_port
+
+   ports = [rectangular_te10_port(mesh, face_1, width=a, transverse_axis=0,
+                                  polarization_axis=1, name="P1"),
+            rectangular_te10_port(mesh, face_2, width=a, transverse_axis=0,
+                                  polarization_axis=1, name="P2"),
+            rectangular_te10_port(mesh, face_3, width=a, transverse_axis=2,
+                                  polarization_axis=1, origin=z0, name="P3")]
+   sp = driven_terminal(mesh, ports, torch.linspace(8.5e9, 11.5e9, 13))
+   print(sp.db()[:, 1, 0])                      # insertion loss, dB
+   sp.renormalize(50.0).write_touchstone("tee.s3p")
+
+With the port condition of :mod:`tensormesh.em.ports` added to the penalised
+curl-curl operator, the system at wavenumber :math:`k_0` is
+
+.. math::
+
+   \Big[\mathbf K_{\nabla\times} + s\,\mathbf S_{\nabla\cdot}
+        - k_0^2\,\mathbf M_\varepsilon
+        + \sum_p i k_0\tfrac{\eta_0}{Z_p}\mathbf B_p\Big]\mathbf x_j
+   = 2 i k_0\tfrac{\eta_0}{Z_j}\,\mathbf B_j\,\mathbf e_j ,
+
+with :math:`\mathbf B_p = \oint_{\Gamma_p}(\hat n\times u)\cdot(\hat n\times v)`
+the port's tangential boundary matrix. That form **factorises** for a planar face
+as the scalar boundary-mass matrix tensored with
+:math:`\mathbf I - \hat n\hat n^\top`, which is why no new vector facet assembler
+was needed — and why ports must be planar, a condition that is checked rather
+than assumed. The operator is complex *symmetric*, so the resulting S-matrix
+comes out reciprocal to **machine precision**, not merely to solver accuracy.
+
+Only the port terms and the :math:`k_0^2` weight depend on frequency, so every
+matrix is assembled once for the whole sweep and each frequency costs one
+factorisation shared by all port excitations.
+
+Exciting port :math:`j` with unit field amplitude, the outgoing amplitude at port
+:math:`i` is the modal overlap, and the power-normalised entry is
+
+.. math::
+
+   a_{ij} = \frac{\langle\mathbf e_i, \mathbf B_i\mathbf x_j\rangle}
+                 {\langle\mathbf e_i, \mathbf B_i\mathbf e_i\rangle},
+   \qquad
+   S_{ij} = (a_{ij} - \delta_{ij})\sqrt{\frac{N_i/Z_i}{N_j/Z_j}} ,
+   \qquad N_i = \oint_{\Gamma_i}|\mathbf e_i|^2 .
+
+The result is referenced to each port's own wave impedance;
+:meth:`~tensormesh.em.SParameters.renormalize` re-references it to 50 Ω, which is
+what HFSS reports for a Driven Terminal setup.
+:class:`~tensormesh.em.SParameters` also provides the Z and Y matrices, the
+reciprocity / passivity / unitarity diagnostics, and Touchstone ``.sNp`` export.
+
+**Validation.** Rectangular waveguide is where the exact references live. A
+matched straight section must give :math:`S_{11}=0` and
+:math:`S_{21}=e^{-i\beta L}`:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 12 14 14 16 14 14
+
+   * - f (GHz)
+     - :math:`|S_{11}|`
+     - :math:`|S_{21}|`
+     - phase error
+     - of :math:`\beta L`
+     - reciprocity
+   * - 8.5
+     - 3.2e-04
+     - 0.999995
+     - +4.9e-03
+     - +0.109 %
+     - 2e-16
+   * - 10.0
+     - 5.0e-04
+     - 0.999985
+     - +8.8e-03
+     - +0.139 %
+     - 8e-16
+   * - 11.5
+     - 7.0e-04
+     - 0.999967
+     - +1.5e-02
+     - +0.191 %
+     - 2e-16
+
+A PEC-shorted section gives :math:`S_{11}=-e^{-2i\beta L}` with
+:math:`|S_{11}|=0.999997` — and needs no extra setup, since every boundary facet
+that is not part of a port is a perfect conductor by default. A 3-port tee has no
+closed form, so it is checked on what any correct multiport must satisfy:
+reciprocity ≤ 1.8e-15, passivity 0.999998, power conservation to 1.5e-4, and the
+geometric symmetries :math:`S_{11}=S_{22}`, :math:`S_{31}=S_{32}` to ~1e-3.
+
+.. warning::
+
+   **Single-mode ports need room.** A first-order port condition terminates *one*
+   mode. A discontinuity also radiates higher-order modes; below cutoff they decay
+   as :math:`e^{-\alpha\ell}`, but a port close enough to still see them absorbs
+   them with the wrong coefficient. The symptom is a lossless structure that fails
+   to conserve power — and it is a **modelling** error, so refining the mesh does
+   not touch it:
+
+   .. list-table::
+      :header-rows: 1
+      :widths: 22 14 20 20
+
+      * - setback / :math:`(1/\alpha)`
+        - nodes
+        - power error
+        - :math:`|S_{21}|`
+      * - 1.5
+        - 2405
+        - 2.4e-02
+        - 0.86452
+      * - 3.0
+        - 3689
+        - 1.3e-03
+        - 0.87243
+      * - 5.0
+        - 4565
+        - 7.2e-05
+        - 0.87267
+      * - 7.0
+        - 5672
+        - 7.7e-05
+        - 0.87227
+
+   The transmission magnitude barely moves while the error drops three orders of
+   magnitude: the setback fixes the *bookkeeping*. Size it with
+   :func:`~tensormesh.em.evanescent_decay_length` (at the **top** of the sweep,
+   where the decay length is longest) and keep
+   :meth:`~tensormesh.em.SParameters.unitarity_error` as the standing check. The
+   fall stops at the discretisation floor, past which refine the mesh instead.
 
 
 Quasi-TEM: a coplanar-waveguide resonator
@@ -267,6 +412,39 @@ log-derivatives of any cavity resonance sum to **−1.00000000** (scaling the
 box scales every wavelength) even though each carries discretisation error,
 and :math:`\partial\ln f/\partial\ln\varepsilon_r = -1/2` comes out exact.
 
+**Driven S-parameters.** Autograd runs through the **complex** sparse solve, so
+any scalar built from the S-matrix is an objective. Two closed forms make the
+check exact — :math:`\partial\angle S_{21}/\partial L = -\beta` and
+:math:`\partial\angle S_{21}/\partial\varepsilon_r = -Lk_0^2/(2\beta)`:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 16 18 18 18 12 14
+
+   * - parameter
+     - autograd
+     - central FD
+     - closed form
+     - vs FD
+     - vs exact
+   * - length
+     - −6.302050
+     - −6.302050
+     - −6.329530
+     - 1.1e-11
+     - 4.3e-03
+   * - :math:`\varepsilon_r`
+     - −5.535075
+     - −5.535075
+     - −5.551839
+     - 6.3e-11
+     - 3.0e-03
+
+The 1e-11 agreement with finite differences is the autograd chain itself; the
+residual gap to the closed form is the discretisation error in :math:`\beta`. The
+length derivative goes through a differentiable stretch of the node coordinates,
+so it is a true shape derivative with no re-meshing.
+
 **Transmission lines.** Geometric parameters enter through a differentiable
 piecewise-linear **warp** of the node coordinates that moves the conductor
 edges from their nominal positions to new ones. It is continuous and monotone
@@ -325,10 +503,13 @@ Running the examples
    python examples/maxwell/cpw_resonator/cpw_resonator.py --convergence
    python examples/maxwell/cavity_eigenmode/cavity_eigenmode.py
    python examples/maxwell/cavity_eigenmode/cavity_eigenmode.py --order 1
+   python examples/maxwell/waveguide_sparameters/waveguide_sparameters.py
+   python examples/maxwell/waveguide_sparameters/waveguide_sparameters.py --convergence
 
 The CPW script writes ``cpw_resonator.png`` (cross-section potential and the
 sensitivity check); the cavity script writes ``cavity_eigenmode.png`` and a
-``cavity_modes.vtu`` with the mode fields for ParaView.
+``cavity_modes.vtu`` with the mode fields for ParaView; the driven script writes
+``waveguide_sparameters.png`` and a Touchstone ``waveguide_tee.s3p``.
 
 
 Limitations
@@ -344,3 +525,6 @@ Limitations
 * **Dielectric loss only.** Conductor loss needs a surface-impedance
   boundary; kinetic inductance is available as a lumped per-unit-length
   addition, not from a superconducting surface-impedance model.
+* **One propagating mode per port** in the driven solver, with the profile
+  supplied by the caller; ports must be planar, and a multiconductor port is not
+  decomposed into per-conductor terminals.

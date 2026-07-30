@@ -44,6 +44,13 @@ from .eigenmode import (Eigenmodes, cavity_eigenmodes,
                         rectangular_cavity_frequencies)
 from .materials import (ALUMINA, FR4, FUSED_SILICA, PTFE, SAPPHIRE, SILICON,
                         VACUUM, Material, cell_centroids, material_field)
+from .driven import driven_terminal
+from .ports import (TerminalPort, evanescent_decay_length, fold_onto_layout,
+                    planar_port_normal, port_operator,
+                    rectangular_cutoff_frequency, rectangular_te10_port,
+                    tangential_projection, te10_propagation_constant,
+                    te10_wave_impedance)
+from .sparameters import SParameters
 from .transmission_line import (DielectricLaplaceElementAssembler,
                                 LineParameters, capacitance_per_length,
                                 cpw_analytic, electrostatic_potential,
@@ -61,6 +68,12 @@ __all__ = [
     "divergence_matrix", "boundary_facet_normals", "pec_mask",
     # eigenmode analysis
     "Eigenmodes", "cavity_eigenmodes", "rectangular_cavity_frequencies",
+    # driven N-port analysis
+    "driven_terminal", "SParameters", "TerminalPort", "port_operator",
+    "planar_port_normal", "tangential_projection", "fold_onto_layout",
+    "rectangular_te10_port", "te10_propagation_constant",
+    "te10_wave_impedance", "rectangular_cutoff_frequency",
+    "evanescent_decay_length",
     # quasi-TEM transmission lines
     "DielectricLaplaceElementAssembler", "LineParameters",
     "electrostatic_potential", "capacitance_per_length", "energy_participation",

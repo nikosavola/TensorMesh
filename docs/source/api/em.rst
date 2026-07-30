@@ -112,3 +112,58 @@ Quasi-TEM transmission lines
 .. autoclass:: tensormesh.em.DielectricLaplaceElementAssembler
     :members:
     :show-inheritance:
+
+Driven N-port analysis
+----------------------
+
+.. py:module:: tensormesh.em.driven
+
+.. automodule:: tensormesh.em.driven
+    :no-index:
+
+.. autofunction:: tensormesh.em.driven_terminal
+
+Ports
+~~~~~
+
+.. py:module:: tensormesh.em.ports
+
+.. automodule:: tensormesh.em.ports
+    :no-index:
+
+.. autoclass:: tensormesh.em.TerminalPort
+    :members:
+    :exclude-members: boundary_mask, mode, wave_impedance, name
+
+.. autofunction:: tensormesh.em.rectangular_te10_port
+
+.. autofunction:: tensormesh.em.port_operator
+
+.. autofunction:: tensormesh.em.planar_port_normal
+
+.. autofunction:: tensormesh.em.tangential_projection
+
+.. autofunction:: tensormesh.em.fold_onto_layout
+
+Rectangular-waveguide analytics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. autofunction:: tensormesh.em.te10_propagation_constant
+
+.. autofunction:: tensormesh.em.te10_wave_impedance
+
+.. autofunction:: tensormesh.em.rectangular_cutoff_frequency
+
+.. autofunction:: tensormesh.em.evanescent_decay_length
+
+Scattering parameters
+~~~~~~~~~~~~~~~~~~~~~
+
+.. py:module:: tensormesh.em.sparameters
+
+.. automodule:: tensormesh.em.sparameters
+    :no-index:
+
+.. autoclass:: tensormesh.em.SParameters
+    :members:
+    :exclude-members: frequency, S, port_impedance, port_names

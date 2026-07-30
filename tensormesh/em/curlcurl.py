@@ -274,6 +274,7 @@ def divergence_matrix(mesh: Mesh,
 def boundary_facet_normals(mesh: Mesh,
                            boundary_mask: Optional[torch.Tensor] = None,
                            *,
+                           exclude: Optional[torch.Tensor] = None,
                            points: Optional[torch.Tensor] = None):
     r"""Unit normals of the mesh's boundary facets, and the nodes on each.
 
@@ -292,15 +293,22 @@ def boundary_facet_normals(mesh: Mesh,
     boundary_mask : torch.Tensor, optional
         Per-node boolean of shape :math:`[|\mathcal V|]` selecting a portion of the
         boundary; ``None`` (default) keeps the whole boundary.
+    exclude : torch.Tensor, optional
+        Per-node boolean; a facet **all** of whose nodes are flagged here is
+        dropped. This is the right way to carve ports out of a PEC wall: a wall
+        facet that merely *touches* the port rim is not entirely inside the port,
+        so it stays — whereas narrowing ``boundary_mask`` with ``~port`` would
+        wrongly drop it and leave the wall unconstrained near the rim.
     points : torch.Tensor, optional
         Node coordinates; defaults to ``mesh.points``.
 
     Returns
     -------
     normals : torch.Tensor
-        Shape :math:`[N_f, D]`, unit length, from the best-fit plane through the
-        facet's nodes. The **sign** (inward vs outward) is arbitrary — the PEC
-        condition only cares about the direction.
+        Shape :math:`[N_f, D]`, unit length, from a cross product of two facet
+        edges — exact to round-off for a planar facet. The **sign** (inward vs
+        outward) is arbitrary: every consumer here (the PEC component mask, the
+        tangential projector) depends only on the direction.
     facet_nodes : torch.Tensor
         Shape :math:`[N_f, B_f]`, the node indices of each facet.
     """
@@ -327,20 +335,33 @@ def boundary_facet_normals(mesh: Mesh,
         on_boundary = counts[inverse] == 1
         if boundary_mask is not None:
             on_boundary = on_boundary & boundary_mask[flat].all(-1)
+        if exclude is not None:
+            on_boundary = on_boundary & ~exclude[flat].all(-1)
 
         facet_nodes = flat[on_boundary]
         if facet_nodes.numel() == 0:
             continue
 
-        # normal := the least-variance direction of the facet's node cloud
         coords = pts[facet_nodes]                        # [N_f, B_f, D]
-        centred = coords - coords.mean(dim=1, keepdim=True)
-        normals = torch.linalg.svd(centred.detach(), full_matrices=True)[2][:, -1, :]
-        if dim == 2:
-            # in 2D the last right-singular vector of a straight edge is already
-            # perpendicular to it, but a 2-node facet is rank-1 and SVD leaves the
-            # remaining direction arbitrary in sign only — normalise for safety
-            normals = normals / normals.norm(dim=1, keepdim=True).clamp_min(1e-300)
+        edges = coords[:, 1:] - coords[:, :1]            # [N_f, B_f-1, D]
+        if dim == 3:
+            # A planar facet's normal is a cross product of two of its edges,
+            # exact to round-off — much better than the least-variance direction
+            # of the node cloud, whose accuracy in the *null* direction is only
+            # ~1e-9 and which then leaks into the tangential projector.
+            # Several edge pairs are tried and the best-conditioned one wins, so
+            # a degenerate choice of nodes cannot produce a garbage normal.
+            pairs = [(i, j) for i in range(edges.shape[1])
+                     for j in range(i + 1, edges.shape[1])]
+            candidates = torch.stack(
+                [torch.cross(edges[:, i], edges[:, j], dim=1) for i, j in pairs],
+                dim=1)                                   # [N_f, n_pairs, 3]
+            best = candidates.norm(dim=2).argmax(dim=1)  # [N_f]
+            normals = candidates.gather(
+                1, best[:, None, None].expand(-1, 1, 3)).squeeze(1)
+        else:
+            normals = torch.stack((-edges[:, 0, 1], edges[:, 0, 0]), dim=1)
+        normals = normals / normals.norm(dim=1, keepdim=True).clamp_min(1e-300)
         all_normals.append(normals)
         all_nodes.append(facet_nodes)
 
@@ -353,6 +374,7 @@ def boundary_facet_normals(mesh: Mesh,
 def pec_mask(mesh: Mesh,
              boundary_mask: Optional[torch.Tensor] = None,
              *,
+             exclude: Optional[torch.Tensor] = None,
              points: Optional[torch.Tensor] = None,
              atol: float = 1e-6) -> torch.Tensor:
     r"""Dirichlet mask for a perfect electric conductor, :math:`\mathbf n\times\mathbf E = 0`.
@@ -372,6 +394,11 @@ def pec_mask(mesh: Mesh,
     boundary_mask : torch.Tensor, optional
         Which nodes are PEC, shape :math:`[|\mathcal V|]`; defaults to the whole
         boundary (``mesh.boundary_mask``) — the closed metal box of a cavity.
+    exclude : torch.Tensor, optional
+        Per-node boolean carving faces *out* of the PEC wall — pass the union of
+        the port masks to get "everything that is not a port is a conductor".
+        Facet-level, so the port rim stays correctly constrained; see
+        :func:`~tensormesh.em.boundary_facet_normals`.
     points : torch.Tensor, optional
         Node coordinates; defaults to ``mesh.points``.
     atol : float, optional
@@ -403,7 +430,7 @@ def pec_mask(mesh: Mesh,
         raise ValueError(f"pec_mask is 3D (got a {mesh.dim}D mesh)")
     pts = mesh.points if points is None else points
     normals, facet_nodes = boundary_facet_normals(
-        mesh, boundary_mask, points=pts)
+        mesh, boundary_mask, exclude=exclude, points=pts)
 
     mask = torch.zeros((pts.shape[0], 3), dtype=torch.bool, device=pts.device)
     if facet_nodes.numel() == 0:

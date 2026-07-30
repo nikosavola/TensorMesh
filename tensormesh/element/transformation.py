@@ -517,14 +517,18 @@ class Transformation(nn.Module):
                 * :math:`D` = spatial dimension
         """
         if self.element.is_mix_facet:
-            tri_m, tri_q, quad_m, quad_q, tri_mask = self.element.get_facet_quadrature(self.quadrature_order, transform=True) # type:ignore
+            tri_m, tri_q, quad_m, quad_q, tri_mask = self.element.get_facet_quadrature(
+                self.quadrature_order, transform=True,
+                dtype=self.dtype, device=self.device) # type:ignore
             tri_m = tri_m.type(self.dtype).to(self.device)
             tri_q = tri_q.type(self.dtype).to(self.device)
             quad_m= quad_m.type(self.dtype).to(self.device)
             quad_q= quad_q.type(self.dtype).to(self.device)
             return (tri_m, tri_q, quad_m, quad_q)
         else:
-            m, q = self.element.get_facet_quadrature(self.quadrature_order, transform=True) # type:ignore [n_facet, n_quadrature_per_facet], [n_facet, n_quadrature_per_facet, dim]
+            m, q = self.element.get_facet_quadrature(
+                self.quadrature_order, transform=True,
+                dtype=self.dtype, device=self.device) # type:ignore [n_facet, n_quadrature_per_facet], [n_facet, n_quadrature_per_facet, dim]
             m = m.type(self.dtype).to(self.device)
             q = q.type(self.dtype).to(self.device)
             return m, q

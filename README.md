@@ -184,8 +184,8 @@ A small selection from the
       <sub><b>Topology optimization</b> — compliance minimization via the Optimality Criteria method.</sub>
     </td>
     <td align="center" width="25%">
-      <img src="https://raw.githubusercontent.com/camlab-ethz/TensorMesh/main/assets/poisson_galerkin_loss.png" alt="Physics-informed Galerkin training" width="100%"/><br/>
-      <sub><b>Physics-informed learning</b> — a network trained to minimize the assembled Galerkin residual.</sub>
+      <img src="https://raw.githubusercontent.com/camlab-ethz/TensorMesh/main/assets/waveguide_sparameters.png" alt="Driven N-port S-parameters" width="100%"/><br/>
+      <sub><b>Driven N-port</b> — S-parameters of a 3-port waveguide tee over a frequency sweep.</sub>
     </td>
   </tr>
 </table>
@@ -198,7 +198,7 @@ A small selection from the
 | **Wave** | [`examples/wave/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/wave) | Wave equation; Helmholtz; phononic-crystal band structures (Bloch-Floquet); open-domain acoustics/photonics with PML + plane-wave ports; waveguide mode analysis |
 | **Solid** | [`examples/solid/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/solid) | Cantilever beam, hyperelasticity, contact, plasticity, vibration modes + FRF |
 | **Fluid** | [`examples/fluid/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/fluid) | Taylor-Hood mixed elements throughout: Stokes convergence study, lid-driven cavity, cylinder flow, flow past obstacles, Rayleigh-Bénard, Taylor-Green |
-| **Electromagnetics** | [`examples/maxwell/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/maxwell) | 3D magnetostatics (stabilized nodal curl-curl); full-wave cavity eigenmodes validated against the analytic box spectrum; a differentiable coplanar-waveguide resonator matching conformal mapping to 0.1% |
+| **Electromagnetics** | [`examples/maxwell/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/maxwell) | 3D magnetostatics (stabilized nodal curl-curl); full-wave cavity eigenmodes validated against the analytic box spectrum; driven N-port S-parameters with Touchstone export, validated against the analytic waveguide two-port; a differentiable coplanar-waveguide resonator matching conformal mapping to 0.1% |
 | **Inverse design** | [`examples/inverse_design/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/inverse_design) | Coefficient-field identification and density-based topology optimization, all via autograd |
 | **Physics-informed** | [`examples/physics_informed/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/physics_informed) | Train a neural network to minimize the assembled Galerkin residual |
 | **Dataset** | [`examples/dataset/`](https://github.com/camlab-ethz/TensorMesh/tree/main/examples/dataset) | Batch dataset generation for ML (heat, wave, Poisson) |
@@ -242,7 +242,7 @@ The core workflow: **Mesh → Assembler → SparseMatrix → Condenser → Solve
 | `tensormesh.visualization`   | Matplotlib and PyVista plotting backends |
 | `tensormesh.functional`      | Tensor utilities for FEM (elasticity, Voigt notation, common ops) |
 | `tensormesh.material`        | Material property definitions for solid mechanics |
-| `tensormesh.em`              | Frequency-domain electromagnetics: `cavity_eigenmodes` (full-wave curl-curl eigenmodes + spurious-mode filter), `line_parameters` (quasi-TEM transmission-line extraction), EM `Material` library |
+| `tensormesh.em`              | Frequency-domain electromagnetics: `cavity_eigenmodes` (full-wave curl-curl eigenmodes + spurious-mode filter), `driven_terminal` (N-port S-parameters via modal wave ports) with `SParameters` (renormalization, Z/Y, Touchstone), `line_parameters` (quasi-TEM transmission-line extraction), EM `Material` library |
 | `tensormesh.optimizer`       | Optimization algorithms (e.g. OC for topology optimization) |
 
 ## Documentation
